@@ -1,0 +1,11 @@
+# The laptop profile. css/css is the classroom default password, not a real secret.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:55432/css
+    username: css
+    password: css
+
+app:
+  downstream:
+    base-url: http://localhost:9090
+    timeout: 2s

@@ -2,12 +2,14 @@ package edu.css3008.purchase.persistence;
 
 import edu.css3008.purchase.domain.DuplicateRequest;
 import edu.css3008.purchase.domain.PurchaseRequest;
+import edu.css3008.purchase.domain.RequestId;
 import edu.css3008.purchase.domain.RequestStore;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import org.springframework.stereotype.Repository;
 
 import java.sql.SQLException;
+import java.util.Optional;
 
 @Repository
 public class RequestJpa implements RequestStore {
@@ -37,6 +39,12 @@ public class RequestJpa implements RequestStore {
                 """, Long.class)
                 .setParameter("businessKey", businessKey)
                 .getSingleResult();
+    }
+
+    @Override
+    public Optional<PurchaseRequest> findById(RequestId id) {
+        return Optional.ofNullable(entityManager.find(RequestEntity.class, id.value()))
+                .map(RequestEntity::toDomain);
     }
 
     private boolean isUniqueViolation(Throwable failure) {

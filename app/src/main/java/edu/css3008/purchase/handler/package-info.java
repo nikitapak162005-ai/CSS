@@ -1,5 +1,4 @@
 /**
- * Use case handlers at the application boundary.
+ * The HTTP adapter: controller, JSON records, error advice, and use case handlers.
  */
 package edu.css3008.purchase.handler;
-
