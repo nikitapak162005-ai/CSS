@@ -12,6 +12,9 @@ real PostgreSQL 17.11 bound to 127.0.0.1:55432. No H2 or mocked database was use
 | midterm-extension | mvn -q clean verify | Passed: initial JPA/Flyway verification from fresh test schemas |
 | midterm-extension | mvn -q verify | Passed: final 53 unit tests and 11 PostgreSQL integration tests, no failures or skips |
 | midterm-extension | java -jar app/target/app-1.0.0-SNAPSHOT.jar | Passed: startup against an empty css3008_app database, both migrations applied before Hibernate validation |
+| lab-4 branch | mvn -q clean test | Passed: 75 unit tests, including 15 web slice tests, no failures or skips |
+| lab-4 branch | mvn -q clean verify | Passed: 75 unit tests and 22 PostgreSQL integration tests, no failures or skips |
+| lab-4 branch | java -jar app/target/app-1.0.0-SNAPSHOT.jar | Passed: default dev profile, both migrations applied to the empty css database, Tomcat on port 8080 |
 
 Each database test run creates a fresh schema named css3008_test_ followed by a random UUID
 without hyphens. Tests delete only rows in that schema. Schemas remain available for inspection.
@@ -44,6 +47,26 @@ Maven 3.9.16 using the committed SHA-256 checksum.
 - Expected unique-violation messages in the transaction tests have SQLSTATE 23505. Mockito emits
   a Java 21 agent-attachment warning; it does not prevent any test from executing.
 
+## Lab 4 evidence (2026-11-28)
+
+curl.exe calls against the running application on the dev profile returned:
+
+- POST PR-19: 201, Location `http://localhost:8080/api/v1/purchase-requests/<uuid>`, status DRAFT.
+- GET that UUID: 200 with the same four fields.
+- POST blank title with `X-Correlation-Id: demo-42`: 400 VALIDATION, `title must not be blank`,
+  correlationId demo-42.
+- GET a random UUID: 404 NOT_FOUND. GET `/PR-19`: 400 VALIDATION, `id must be a UUID`.
+- POST PR-19 again: 409 DUPLICATE. psql count for PR-19 in the css database: 1.
+- `/actuator/health`: 200 `{"status":"UP"}`. `/actuator/info`: 200 with the product name.
+  `/actuator/env` and `/actuator/heapdump`: 404.
+- `/swagger-ui.html` redirected to the UI. `/v3/api-docs` listed POST 201, 400, 409 and
+  GET 200, 400, 404, with schemas CreatePurchaseRequest, PurchaseRequestResponse, ApiError.
+
+springdoc 2.8.17 (named in the lecture) failed context startup on Boot 3.4.5 with
+`No more pattern data allowed after {*...} or ** pattern element` inside
+`AbstractSwaggerConfigurer.combinePatterns`. springdoc 2.8.8 started and passed all tests.
+
 The semester repository is [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
-No pull request, Docker application image, REST API, or external HTTP adapter was created.
+No Docker application image or external HTTP adapter was created. The REST API was added in
+Lab 4. No pull request had been opened when this record was written.
 No environmental blocker remained after installing the portable local tools.

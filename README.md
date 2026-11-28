@@ -1,8 +1,9 @@
 # Purchase Request Management System
 
-CSS-3008 Corporate Development: one Java 21 project developed through three laboratories
-and a later Midterm extension. The current version uses Spring Boot 3.4.5, PostgreSQL,
-JPA/Hibernate, and Flyway. The original JDBC-only Lab 3 is preserved at Git tag `lab-3-jdbc`.
+CSS-3008 Corporate Development: one Java 21 project developed through four laboratories
+and a Midterm extension. The current version uses Spring Boot 3.4.5, PostgreSQL,
+JPA/Hibernate, Flyway, and a small REST API (Lab 4). The original JDBC-only Lab 3 is
+preserved at Git tag `lab-3-jdbc`.
 
 Repository: [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
 
@@ -42,19 +43,19 @@ purchase-request-management/       Maven parent
     src/test/java/
   app/                            Spring Boot and infrastructure
     src/main/java/edu/css3008/purchase/
-      config/                     Application and bean configuration
+      config/                     Application, bean configuration, downstream properties
       service/                    Rule checks and transaction boundaries
       dto/                        RegisterRequest input
       client/                     ApprovalGateway outbound port
-      handler/                    ApprovalHandler use case
+      handler/                    REST controller, JSON records, error advice, ApprovalHandler
       persistence/                RequestEntity, RequestJpa, status mapper
     src/main/resources/
-      application.properties
+      application.yaml            Settings shared by every run
+      application-dev.yaml        Laptop profile (localhost)
+      application-prod.yaml       Production profile (environment variables)
       db/migration/               V1 and V2 SQL
     src/test/java/                Unit tests and PostgreSQL integration tests
   docs/VERIFICATION.md
-  MIDTERM_DEFENSE.md
-  PR_PROPOSAL.md
 ```
 
 The packages have the following responsibilities:
@@ -62,8 +63,9 @@ The packages have the following responsibilities:
 - `domain` contains request types, statuses, and business rules.
 - `dto` contains the input data for registering a request.
 - `client` contains the approval gateway interface.
-- `handler` coordinates approval and handles approval errors.
-- `config` starts Spring Boot and creates the rule chain.
+- `handler` is the HTTP adapter. It receives JSON, chooses the HTTP status, and turns
+  failures into the error body. It also coordinates approval and handles approval errors.
+- `config` starts Spring Boot, creates the rule chain, and reads the downstream settings.
 - `service` checks status changes and manages transactions.
 - `persistence` maps requests to database rows and saves them.
 
@@ -89,16 +91,63 @@ Spring Boot parent; dependency management does not add framework libraries to do
 | RequestJpa | Insert with EntityManager.persist/flush and count with a named JPQL parameter |
 | DuplicateRequest | Unchecked domain error retaining the original unique-violation cause |
 | ApprovalGateway / ApprovalHandler | Outbound approval contract and IOException translation |
+| RequestNotFound | Unchecked domain error for a UUID that is not stored |
+| PurchaseRequestController | POST creates, GET reads; chooses 201 and the Location header |
+| CreatePurchaseRequest / PurchaseRequestResponse | JSON request and response records; the entity is never on the wire |
+| ApiError / ApiErrors | Error record and the one advice class that maps failures to 400, 404, 409, 415, 500 |
+| DownstreamProperties / DownstreamConfiguration | `app.downstream` base URL and timeout from yaml; HTTP client setup only |
 
-RequestService checks and returns a status. RegistrationService persists new drafts and counts
-stored requests. The tests exercise these use cases directly. The application starts a non-web
-Spring context, migrates and validates the database, and exits normally.
+RequestService checks and returns a status. RegistrationService persists new drafts, counts
+stored requests, and reads one request by UUID. The application is now a web application:
+it migrates and validates the database, then serves the REST API and actuator on port 8080.
 
 ## Technologies
 
-Java 21, Maven, Git, JUnit 5, Mockito, Spring Boot 3.4.5, Spring Data JPA, Hibernate, Flyway,
-and PostgreSQL. The verified local database is PostgreSQL 17.11. Dependency versions for
-Hibernate, Flyway, JUnit, and Mockito come from Spring Boot.
+Java 21, Maven, Git, JUnit 5, Mockito, Spring Boot 3.4.5, Spring Web MVC, Bean Validation,
+Spring Boot Actuator, springdoc-openapi 2.8.8, Spring Data JPA, Hibernate, Flyway, and
+PostgreSQL. The verified local database is PostgreSQL 17.11. Dependency versions except
+springdoc come from Spring Boot. The lecture names springdoc 2.8.17, but that release needs a
+newer Spring Framework than Boot 3.4.5 provides and fails at startup; 2.8.8 matches Boot 3.4.5.
+
+## REST API (Lab 4)
+
+| Call | Result |
+|---|---|
+| `POST /api/v1/purchase-requests` with `{"businessKey":"PR-19","title":"Monitors for room 3"}` | 201, `Location` is the GET URL, body is id, businessKey, status DRAFT, title |
+| same POST, blank or missing title or business key, or title longer than 120 | 400 `VALIDATION`, the message names the field |
+| body is not JSON | 400 `VALIDATION`, `body must be JSON` |
+| wrong `Content-Type` | 415 `UNSUPPORTED` |
+| same business key again | 409 `DUPLICATE`; the first row stays, count is 1 |
+| `GET /api/v1/purchase-requests/{id}` with a stored UUID | 200 and the same fields |
+| GET with a UUID that is not stored | 404 `NOT_FOUND` |
+| GET with a business key instead of a UUID | 400 `VALIDATION`, `id must be a UUID` |
+| any unmapped failure | 500 `INTERNAL`, `unexpected error`; the exception is only in the log |
+
+Every failure body has exactly `code`, `message`, and `correlationId`. If the caller sends
+`X-Correlation-Id`, the body repeats it; otherwise a new id is created. The path id is the UUID
+from RequestId. The business key stays in the body. GET only reads; it never registers or moves.
+There is no PUT, PATCH, DELETE, list endpoint, or security in this lab.
+
+The contract is visible at `/swagger-ui.html` and `/v3/api-docs`: create lists 201, 400, and 409;
+get lists 200, 400, and 404. The schemas are CreatePurchaseRequest, PurchaseRequestResponse,
+and ApiError. The JPA entity is not a schema.
+
+## Configuration, profiles, and actuator (Lab 4)
+
+- `application.yaml` holds shared settings: Flyway, `ddl-auto: validate`, `open-in-view: false`,
+  the error settings that keep stack traces and exception text out of responses, and actuator
+  exposure. It has no password. `spring.profiles.default: dev` selects the laptop profile.
+- `application-dev.yaml` uses PostgreSQL on localhost (this workstation's port 55432), database
+  `css`, user `css`, password `css` (the classroom default, not a real secret), and the downstream
+  base URL `http://localhost:9090` with a `2s` timeout.
+- `application-prod.yaml` reads `CSS_DB_URL`, `CSS_DB_USER`, `CSS_DB_PASSWORD`, and
+  `CSS_DOWNSTREAM_BASE_URL`. Production sets `SPRING_PROFILES_ACTIVE=prod`. No default secret.
+- `DownstreamProperties` binds `app.downstream.base-url` and `app.downstream.timeout` with
+  `@ConfigurationProperties`. The timeout is a Duration. DownstreamConfiguration uses them to
+  build the HTTP client for the approval port. Nothing calls port 9090; that is Lab 6.
+- Java sources contain no `jdbc:postgresql` or `http://` text. A test checks this.
+- Actuator exposes only `health` and `info`. Health shows only `{"status":"UP"}`. Info shows the
+  product name. `env`, `beans`, `heapdump`, and `shutdown` return 404.
 
 ## PostgreSQL and running on this workstation
 
@@ -112,13 +161,33 @@ Run from the repository root in PowerShell:
 & "$env:USERPROFILE\.codex\tools\css3008\start-postgres.ps1"
 . "$env:USERPROFILE\.codex\tools\css3008\env.ps1" -Database css3008_midterm
 .\mvnw.cmd -q verify
-.\mvnw.cmd -q install
-. "$env:USERPROFILE\.codex\tools\css3008\env.ps1" -Database css3008_app
-.\mvnw.cmd -pl app spring-boot:run
+java -jar app/target/app-1.0.0-SNAPSHOT.jar
 ```
 
-The first application startup applies both migrations to `css3008_app`. Later startups validate
-migration checksums and the entity mapping. There is no browser page or HTTP server.
+Integration tests use `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` from the environment script.
+The application itself uses the `dev` profile: database `css`, user `css`, password `css` on
+localhost:55432. The first startup applies both migrations to `css`. Later startups validate
+migration checksums and the entity mapping. The server listens on `http://localhost:8080` until
+you press Ctrl+C. The Maven plugin alternative is `.\mvnw.cmd -q install` followed by
+`.\mvnw.cmd -pl app spring-boot:run`.
+
+The local `css` role and database were created once from an administrator psql session:
+
+```sql
+CREATE ROLE css LOGIN PASSWORD 'css';
+CREATE DATABASE css OWNER css;
+```
+
+Try the API from a second PowerShell window (use `curl.exe`, not the PowerShell `curl` alias):
+
+```powershell
+'{"businessKey":"PR-19","title":"Monitors for room 3"}' | Set-Content body.json -Encoding ascii
+curl.exe -i -X POST http://localhost:8080/api/v1/purchase-requests -H "Content-Type: application/json" --data-binary "@body.json"
+curl.exe -i http://localhost:8080/api/v1/purchase-requests/00000000-0000-0000-0000-000000000099
+curl.exe -i http://localhost:8080/actuator/health
+```
+
+Then open `http://localhost:8080/swagger-ui.html` in a browser.
 You can substitute `mvn` for `.\mvnw.cmd` after the environment script adds Maven to PATH.
 On Unix, use `sh ./mvnw`. The wrapper downloads Maven 3.9.16 and checks its SHA-256 checksum.
 
@@ -146,8 +215,14 @@ $env:DB_URL = 'jdbc:postgresql://127.0.0.1:5432/css3008_midterm'
 $env:DB_USERNAME = 'css3008'
 $env:DB_PASSWORD = (Get-Credential -UserName css3008).GetNetworkCredential().Password
 .\mvnw.cmd -q verify
-.\mvnw.cmd -q install
-.\mvnw.cmd -pl app spring-boot:run
+```
+
+To run the application there, create the classroom `css` role and database shown above. If
+PostgreSQL uses the standard port, override only the dev URL for that shell:
+
+```powershell
+$env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://localhost:5432/css'
+java -jar app/target/app-1.0.0-SNAPSHOT.jar
 ```
 
 The database owner needs permission to create schemas for integration tests. Do not point this
@@ -171,16 +246,19 @@ RequestEntity maps that column; newly mapped requests use UNASSIGNED as their in
 The domain creation timestamp is persisted; the SQL default also supports direct SQL inserts.
 
 Flyway is the only active schema initializer. Basic SQL initialization is disabled.
-Spring Boot runs Flyway before Hibernate validation. Configuration explicitly sets:
+Spring Boot runs Flyway before Hibernate validation. `application.yaml` explicitly sets:
 
-```properties
-spring.sql.init.mode=never
-spring.jpa.hibernate.ddl-auto=validate
-spring.jpa.open-in-view=false
-spring.flyway.baseline-on-migrate=false
-spring.flyway.out-of-order=false
-spring.flyway.clean-disabled=true
-spring.flyway.validate-migration-naming=true
+```yaml
+spring:
+  sql.init.mode: never
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  flyway:
+    baseline-on-migrate: false
+    out-of-order: false
+    clean-disabled: true
+    validate-migration-naming: true
 ```
 
 Hibernate validates mapped tables and column types; it does not create or repair the schema.
@@ -228,6 +306,23 @@ the request ID and IOException-to-ApprovalUnavailable translation. No real HTTP 
 There is no live external adapter, so the handler is constructed explicitly rather than
 registering a fake gateway bean.
 
+Lab 4 adds these tests:
+
+- `PurchaseRequestControllerTest` is a `@WebMvcTest` slice. It mocks RegistrationService and
+  starts no database or HTTP server. It locks 201 with Location, the five POST bodies from the
+  assignment, 404, 409, a business key in the path (400), a body that is not JSON (400),
+  a wrong content type (415), an unexpected failure (500 with no internal text), and the
+  `X-Correlation-Id` echo. For each 400 it verifies that the service was not called.
+- `PurchaseRequestApiIT` runs the whole application against PostgreSQL. A second POST of PR-19
+  is 409, and the count for PR-19 is still 1 with the first UUID. It also checks actuator
+  health/info, that env, beans, heapdump, and shutdown are 404, and the OpenAPI document.
+- `DevProfileIT` loads the dev profile and reads base URL `http://localhost:9090` and timeout
+  2 seconds. It opens no socket to port 9090.
+- `DownstreamPropertiesTest` binds other values to prove that nothing is hardcoded, and shows
+  that startup fails without a base URL.
+- `SourceRulesTest` searches main Java sources: no connection URLs anywhere, and no Spring,
+  `ResponseEntity`, `HttpStatus`, `jakarta.validation`, or JPA text in domain.
+
 See `docs/VERIFICATION.md` for actual executed commands and results.
 
 ## Development history
@@ -238,28 +333,27 @@ See `docs/VERIFICATION.md` for actual executed commands and results.
 | lab-2 | Spring Boot, constructor injection, SOLID rules and 39 passing tests; no database |
 | lab-3-jdbc | Manual schema.sql, Spring JDBC, mocked port, PostgreSQL transactions |
 | midterm-extension | JPA/Hibernate and Flyway V1/V2 after the verified JDBC stage |
+| (branch lab-4) | REST POST/GET, error record, springdoc, yaml profiles, actuator health |
 
 The original Lab 3 assignment explicitly forbids JPA and Flyway. Lectures 6 and 7 introduce
 them later. This repository preserves the JDBC milestone and labels ORM/migrations as the
 Midterm extension. It does not claim that the original assignment required them.
 
-`PR_PROPOSAL.md` contains a proposed Lab 2 title/checklist. Its CSS-18 identifier is illustrative,
-not a real Jira ticket. The semester repository is linked above. No Jira ticket or pull request
-has been created.
 Supplied assignment files, slides, and screenshots remain local course reference materials
 and are excluded from Git. Build outputs, IDE files, credentials, and local database data are
 also excluded.
 
 ## Midterm demonstration
 
-1. Read `MIDTERM_DEFENSE.md` and explain the product and four status rows.
+1. Explain the product and the four status rows.
 2. Show RequestPolicy, RequestRule, RuleChain, and constructor injection.
 3. Run `mvn -q verify` with the test database environment and explain counts 0 and 1.
 4. Show RequestEntity, RequestJpa.persist/flush, and the two migrations.
-5. Run the application, then inspect the separate demonstration database:
+5. Run the application, then inspect its dev database (`css`, password `css`):
 
 ```powershell
-. "$env:USERPROFILE\.codex\tools\css3008\env.ps1" -Database css3008_app
+. "$env:USERPROFILE\.codex\tools\css3008\env.ps1"
+$env:PGUSER = 'css'; $env:PGPASSWORD = 'css'; $env:PGDATABASE = 'css'
 psql -X -c 'SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank'
 psql -X -c '\d purchase_request'
 git log --oneline --decorate
@@ -270,6 +364,18 @@ git show lab-3-jdbc:app/src/main/java/edu/css3008/purchase/persistence/RequestJd
 To run the historical JDBC version, use a clean working tree, `git switch --detach lab-3-jdbc`,
 load the css3008_jdbc environment, and run verify. Its database already has the manually applied
 schema. Return with `git switch main`. Merely inspecting git show does not change the checkout.
+
+## Lab 4 demonstration
+
+1. Start PostgreSQL, run `.\mvnw.cmd -q verify`, then `java -jar app/target/app-1.0.0-SNAPSHOT.jar`.
+   The log says `No active profile set, falling back to 1 default profile: "dev"`.
+2. Run the `curl.exe` calls from the running section: 201, then 404 for a random UUID.
+3. POST PR-19 again: 409 `DUPLICATE`. In psql, `SELECT count(*) FROM purchase_request
+   WHERE business_key = 'PR-19'` is still 1.
+4. POST a blank title with `-H "X-Correlation-Id: demo-42"`: 400 names the field and repeats demo-42.
+5. Open `/swagger-ui.html`: create shows 201, 400, 409; get shows 200, 400, 404.
+6. `/actuator/health` is `{"status":"UP"}`; `/actuator/env` is 404.
+7. Show `PurchaseRequestControllerTest`, `ApiErrors`, and the three yaml files.
 
 ## Reference documentation
 
