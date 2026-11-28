@@ -15,6 +15,8 @@ real PostgreSQL 17.11 bound to 127.0.0.1:55432. No H2 or mocked database was use
 | lab-4 branch | mvn -q clean test | Passed: 75 unit tests, including 15 web slice tests, no failures or skips |
 | lab-4 branch | mvn -q clean verify | Passed: 75 unit tests and 22 PostgreSQL integration tests, no failures or skips |
 | lab-4 branch | java -jar app/target/app-1.0.0-SNAPSHOT.jar | Passed: default dev profile, both migrations applied to the empty css database, Tomcat on port 8080 |
+| lab-5 branch | mvn -q clean verify | Passed: 102 unit tests and 27 PostgreSQL integration tests, no failures or skips |
+| lab-5 branch | java -jar app/target/app-1.0.0-SNAPSHOT.jar, then the auth page in a browser | Passed: every step of the marker's path (see Lab 5 evidence) |
 
 Each database test run creates a fresh schema named css3008_test_ followed by a random UUID
 without hyphens. Tests delete only rows in that schema. Schemas remain available for inspection.
@@ -65,6 +67,23 @@ curl.exe calls against the running application on the dev profile returned:
 springdoc 2.8.17 (named in the lecture) failed context startup on Boot 3.4.5 with
 `No more pattern data allowed after {*...} or ** pattern element` inside
 `AbstractSwaggerConfigurer.combinePatterns`. springdoc 2.8.8 started and passed all tests.
+
+## Lab 5 evidence (2026-11-28)
+
+The auth page at `http://localhost:8080/` was used in a browser against the running application
+on the dev profile:
+
+- Wrong password for aliya: HTTP 401, `UNAUTHENTICATED`, `bad username or password`, a
+  correlation id; the form stayed and no token was kept.
+- aliya / requester-dev: user aliya, role REQUESTER, 900 seconds; the page text had no token.
+- Create request: HTTP 201, status DRAFT.
+- Approve as aliya: HTTP 403, `FORBIDDEN`, `not allowed for your role`; the row read again was DRAFT.
+- Log out, timur / approver-dev, Approve: HTTP 200, status APPROVED.
+- Log out, Read: HTTP 401, `UNAUTHENTICATED`, `valid token required`.
+- `localStorage` and `sessionStorage` were empty; the URL stayed `http://localhost:8080/`.
+- The application log contained `Purchase request <uuid> approved by timur` and no token or password.
+- Without a token: `/swagger-ui.html` 302 to the UI, `/swagger-ui/index.html` 200, `/v3/api-docs` 200,
+  `/actuator/health` 200 `{"status":"UP"}`.
 
 The semester repository is [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
 No Docker application image or external HTTP adapter was created. The REST API was added in

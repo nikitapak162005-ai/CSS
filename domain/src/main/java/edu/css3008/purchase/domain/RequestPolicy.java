@@ -12,7 +12,7 @@ public final class RequestPolicy {
             case RequestStatus.Ordered ignored -> false;
         };
         if (!allowed) {
-            throw new IllegalStateException("Cannot move a purchase request from "
+            throw new TransitionRejected("Cannot move a purchase request from "
                     + from.code() + " to " + to.code());
         }
         return to;

@@ -1,9 +1,9 @@
 # Purchase Request Management System
 
-CSS-3008 Corporate Development: one Java 21 project developed through four laboratories
+CSS-3008 Corporate Development: one Java 21 project developed through five laboratories
 and a Midterm extension. The current version uses Spring Boot 3.4.5, PostgreSQL,
-JPA/Hibernate, Flyway, and a small REST API (Lab 4). The original JDBC-only Lab 3 is
-preserved at Git tag `lab-3-jdbc`.
+JPA/Hibernate, Flyway, a small REST API (Lab 4), and Spring Security with JWT plus an auth
+page (Lab 5). The original JDBC-only Lab 3 is preserved at Git tag `lab-3-jdbc`.
 
 Repository: [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
 
@@ -43,17 +43,18 @@ purchase-request-management/       Maven parent
     src/test/java/
   app/                            Spring Boot and infrastructure
     src/main/java/edu/css3008/purchase/
-      config/                     Application, bean configuration, downstream properties
-      service/                    Rule checks and transaction boundaries
+      config/                     Application, beans, security rules, users, yaml properties
+      service/                    Rule checks, approval, tokens, transaction boundaries
       dto/                        RegisterRequest input
       client/                     ApprovalGateway outbound port
-      handler/                    REST controller, JSON records, error advice, ApprovalHandler
+      handler/                    REST controllers, JSON records, error advice, ApprovalHandler
       persistence/                RequestEntity, RequestJpa, status mapper
     src/main/resources/
       application.yaml            Settings shared by every run
       application-dev.yaml        Laptop profile (localhost)
       application-prod.yaml       Production profile (environment variables)
       db/migration/               V1 and V2 SQL
+      static/                     The auth page: index.html, app.css, app.js
     src/test/java/                Unit tests and PostgreSQL integration tests
   docs/VERIFICATION.md
 ```
@@ -65,8 +66,9 @@ The packages have the following responsibilities:
 - `client` contains the approval gateway interface.
 - `handler` is the HTTP adapter. It receives JSON, chooses the HTTP status, and turns
   failures into the error body. It also coordinates approval and handles approval errors.
-- `config` starts Spring Boot, creates the rule chain, and reads the downstream settings.
-- `service` checks status changes and manages transactions.
+- `config` starts Spring Boot, creates the rule chain, holds the security rules and dev users,
+  and reads the downstream and token settings.
+- `service` checks and stores status changes, issues tokens, and manages transactions.
 - `persistence` maps requests to database rows and saves them.
 
 `app` depends on `domain`. Domain never depends on app, Spring, JDBC, JPA, or Hibernate.
@@ -96,16 +98,26 @@ Spring Boot parent; dependency management does not add framework libraries to do
 | CreatePurchaseRequest / PurchaseRequestResponse | JSON request and response records; the entity is never on the wire |
 | ApiError / ApiErrors | Error record and the one advice class that maps failures to 400, 404, 409, 415, 500 |
 | DownstreamProperties / DownstreamConfiguration | `app.downstream` base URL and timeout from yaml; HTTP client setup only |
+| TransitionRejected | Domain IllegalStateException thrown when a status rule refuses a move |
+| SecurityConfiguration | Filter chain rules, JWT encoder and decoder, roles converter, method security |
+| AccountConfiguration | BCrypt PasswordEncoder, the two dev users, AuthenticationManager |
+| JwtProperties | `app.jwt` secret (32+ characters), issuer, and lifetime from yaml |
+| TokenService | Signs an HS256 token with iss, sub, iat, exp, and roles |
+| AuthController | `POST /api/v1/auth/login` and `GET /api/me` |
+| ApprovalService | The locked action: `@PreAuthorize` APPROVER, DRAFT to APPROVED, stores the new status |
+| SecurityErrors | Writes the error record for 401 and 403 raised by the security filters |
 
-RequestService checks and returns a status. RegistrationService persists new drafts, counts
-stored requests, and reads one request by UUID. The application is now a web application:
-it migrates and validates the database, then serves the REST API and actuator on port 8080.
+RequestService checks and returns a status. ApprovalService uses it and then stores the new
+status. RegistrationService persists new drafts, counts stored requests, and reads one request
+by UUID. The application is a web application: it migrates and validates the database, then
+serves the auth page, the REST API, and actuator on port 8080.
 
 ## Technologies
 
 Java 21, Maven, Git, JUnit 5, Mockito, Spring Boot 3.4.5, Spring Web MVC, Bean Validation,
-Spring Boot Actuator, springdoc-openapi 2.8.8, Spring Data JPA, Hibernate, Flyway, and
-PostgreSQL. The verified local database is PostgreSQL 17.11. Dependency versions except
+Spring Boot Actuator, Spring Security with the OAuth2 resource server (JWT), springdoc-openapi
+2.8.8, Spring Data JPA, Hibernate, Flyway, and PostgreSQL. The auth page is plain HTML, CSS,
+and one JavaScript file without libraries. The verified local database is PostgreSQL 17.11. Dependency versions except
 springdoc come from Spring Boot. The lecture names springdoc 2.8.17, but that release needs a
 newer Spring Framework than Boot 3.4.5 provides and fails at startup; 2.8.8 matches Boot 3.4.5.
 
@@ -126,7 +138,7 @@ newer Spring Framework than Boot 3.4.5 provides and fails at startup; 2.8.8 matc
 Every failure body has exactly `code`, `message`, and `correlationId`. If the caller sends
 `X-Correlation-Id`, the body repeats it; otherwise a new id is created. The path id is the UUID
 from RequestId. The business key stays in the body. GET only reads; it never registers or moves.
-There is no PUT, PATCH, DELETE, list endpoint, or security in this lab.
+There is no PUT, PATCH, DELETE, or list endpoint. Since Lab 5 every call above needs a token.
 
 The contract is visible at `/swagger-ui.html` and `/v3/api-docs`: create lists 201, 400, and 409;
 get lists 200, 400, and 404. The schemas are CreatePurchaseRequest, PurchaseRequestResponse,
@@ -147,7 +159,84 @@ and ApiError. The JPA entity is not a schema.
   build the HTTP client for the approval port. Nothing calls port 9090; that is Lab 6.
 - Java sources contain no `jdbc:postgresql` or `http://` text. A test checks this.
 - Actuator exposes only `health` and `info`. Health shows only `{"status":"UP"}`. Info shows the
-  product name. `env`, `beans`, `heapdump`, and `shutdown` return 404.
+  product name. `env`, `beans`, `heapdump`, and `shutdown` are not exposed; since Lab 5 the
+  security chain answers them with 401 without a token and 403 with one.
+
+## Security (Lab 5)
+
+### Rules table
+
+Junior role: `REQUESTER`. Senior role: `APPROVER`. The locked action is approval, the expensive
+move from the status table (DRAFT to APPROVED).
+
+| Action | REQUESTER | APPROVER | No token |
+|---|---|---|---|
+| `POST /api/v1/auth/login` | anyone | anyone | allowed |
+| Create and read: `POST /api/v1/purchase-requests`, `GET /api/v1/purchase-requests/{id}` | yes | yes | 401 |
+| Locked action: `POST /api/v1/purchase-requests/{id}/approve` | 403 | yes | 401 |
+| `GET /api/me` | yes | yes | 401 |
+| `GET /actuator/health` and `GET /actuator/info` | anyone | anyone | allowed |
+| The auth page: `/`, `/index.html`, `/app.css`, `/app.js` | anyone | anyone | allowed |
+| springdoc: `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**` | anyone | anyone | allowed |
+| Anything else | 403 | 403 | 401 |
+
+The filter chain in SecurityConfiguration lists the same rows in this order. The approve rule is
+above the wide `/api/v1/**` rule; the last rule is `anyRequest().denyAll()`. CSRF is off, sessions
+are STATELESS, and form login and HTTP Basic are disabled. The credential is `Authorization: Bearer`.
+
+### Login and tokens
+
+- `POST /api/v1/auth/login` with `{"username":"...","password":"..."}` returns `accessToken`,
+  `tokenType` `Bearer`, and `expiresIn` `900`.
+- The token is HS256, issuer `purchases`, lifetime 15 minutes. It carries `iss`, `sub`, `iat`,
+  `exp`, and `roles` such as `["APPROVER"]` (without the `ROLE_` prefix). No password or personal
+  data is inside. A token from another issuer, with another signature, or expired is 401.
+- Wrong username and wrong password both return 401 `UNAUTHENTICATED`, `bad username or password`.
+  A blank field is 400 `VALIDATION`.
+- A missing or bad token on an API call is 401 `UNAUTHENTICATED`, `valid token required`.
+  The wrong role is 403 `FORBIDDEN`, `not allowed for your role`. Both use the Lab 4 error record
+  and repeat `X-Correlation-Id`.
+- `GET /api/me` returns the username and authorities from the checked token.
+
+### The locked action
+
+`POST /api/v1/purchase-requests/{id}/approve` moves a DRAFT request to APPROVED and stores it.
+The approver is `Authentication.getName()` from the token; any JSON body is ignored. The URL
+rule and `@PreAuthorize("hasRole('APPROVER')")` on `ApprovalService.approve` require the same
+role. A REQUESTER gets 403 and the service is never called. A second approval is refused by
+RequestPolicy: 409 `INVALID_TRANSITION`, and the row does not change. The log line names the
+approver and never prints the token.
+
+### Users and the secret
+
+- Dev users exist only on the `dev` profile, in an `InMemoryUserDetailsManager`. Passwords are
+  BCrypt hashes from `PasswordEncoderFactories.createDelegatingPasswordEncoder()`. No user table.
+
+  | Username | Password (dev only) | Role |
+  |---|---|---|
+  | `aliya` | `requester-dev` | REQUESTER |
+  | `timur` | `approver-dev` | APPROVER |
+
+- Other profiles have no users, so every login there is 401.
+- `app.jwt.secret` is in `application-dev.yaml` (a classroom value of 32+ characters) and
+  `${CSS_JWT_SECRET}` in `application-prod.yaml`. `application.yaml` has only the issuer and
+  lifetime. A secret shorter than 32 characters stops the startup. Java sources contain no secret.
+
+### The auth page
+
+`http://localhost:8080/` is served by the same Spring Boot process from `src/main/resources/static/`.
+It is plain HTML, CSS, and one script, so no CORS configuration is needed.
+
+- It shows the product name, the two roles, and the two dev users before login.
+- The login form posts JSON to `/api/v1/auth/login`. A wrong password shows the 401 code, message,
+  and correlation id, and keeps no token.
+- After login the token stays in a JavaScript variable only: not in the URL, `localStorage`, or the
+  page text. The page shows the username and role from `GET /api/me` and the 15-minute lifetime.
+- "Create request" and "Read" are the allowed calls. They show the HTTP status and status token.
+- "Approve" is the locked action. As REQUESTER the page shows 403 `FORBIDDEN` and reads the row
+  again to show that it is still DRAFT. As APPROVER it shows 200 and `APPROVED`.
+- "Log out" drops the token and shows the form. The next call from the page is 401.
+- Every call sends `X-Correlation-Id`; failures show `code`, `message`, and `correlationId`.
 
 ## PostgreSQL and running on this workstation
 
@@ -168,8 +257,8 @@ Integration tests use `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` from the enviro
 The application itself uses the `dev` profile: database `css`, user `css`, password `css` on
 localhost:55432. The first startup applies both migrations to `css`. Later startups validate
 migration checksums and the entity mapping. The server listens on `http://localhost:8080` until
-you press Ctrl+C. The Maven plugin alternative is `.\mvnw.cmd -q install` followed by
-`.\mvnw.cmd -pl app spring-boot:run`.
+you press Ctrl+C. The Maven plugin alternative is `.\mvnw.cmd spring-boot:run` from the
+repository root: the parent and domain modules skip the run goal, and only `app` starts.
 
 The local `css` role and database were created once from an administrator psql session:
 
@@ -178,16 +267,18 @@ CREATE ROLE css LOGIN PASSWORD 'css';
 CREATE DATABASE css OWNER css;
 ```
 
-Try the API from a second PowerShell window (use `curl.exe`, not the PowerShell `curl` alias):
+Open `http://localhost:8080/` in a browser for the auth page, or `/swagger-ui.html` for the API
+documentation. To try the API from a second PowerShell window (use `curl.exe`, not the
+PowerShell `curl` alias), log in first and send the token:
 
 ```powershell
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/v1/auth/login -ContentType 'application/json' -Body '{"username":"aliya","password":"requester-dev"}'
+$auth = "Authorization: Bearer $($login.accessToken)"
 '{"businessKey":"PR-19","title":"Monitors for room 3"}' | Set-Content body.json -Encoding ascii
-curl.exe -i -X POST http://localhost:8080/api/v1/purchase-requests -H "Content-Type: application/json" --data-binary "@body.json"
-curl.exe -i http://localhost:8080/api/v1/purchase-requests/00000000-0000-0000-0000-000000000099
+curl.exe -i -X POST http://localhost:8080/api/v1/purchase-requests -H $auth -H "Content-Type: application/json" --data-binary "@body.json"
+curl.exe -i http://localhost:8080/api/v1/purchase-requests/00000000-0000-0000-0000-000000000099 -H $auth
 curl.exe -i http://localhost:8080/actuator/health
 ```
-
-Then open `http://localhost:8080/swagger-ui.html` in a browser.
 You can substitute `mvn` for `.\mvnw.cmd` after the environment script adds Maven to PATH.
 On Unix, use `sh ./mvnw`. The wrapper downloads Maven 3.9.16 and checks its SHA-256 checksum.
 
@@ -313,15 +404,34 @@ Lab 4 adds these tests:
   assignment, 404, 409, a business key in the path (400), a body that is not JSON (400),
   a wrong content type (415), an unexpected failure (500 with no internal text), and the
   `X-Correlation-Id` echo. For each 400 it verifies that the service was not called.
-- `PurchaseRequestApiIT` runs the whole application against PostgreSQL. A second POST of PR-19
-  is 409, and the count for PR-19 is still 1 with the first UUID. It also checks actuator
-  health/info, that env, beans, heapdump, and shutdown are 404, and the OpenAPI document.
+  Since Lab 5 it sends a REQUESTER token and also checks that a call without a token is 401.
+- `PurchaseRequestApiIT` runs the whole application against PostgreSQL with real logins and real
+  signed tokens. A second POST of PR-19 is 409, and the count for PR-19 is still 1 with the
+  first UUID. It also checks the approval rows, login, `/api/me`, actuator, the auth page files,
+  and the OpenAPI document.
 - `DevProfileIT` loads the dev profile and reads base URL `http://localhost:9090` and timeout
   2 seconds. It opens no socket to port 9090.
 - `DownstreamPropertiesTest` binds other values to prove that nothing is hardcoded, and shows
   that startup fails without a base URL.
 - `SourceRulesTest` searches main Java sources: no connection URLs anywhere, and no Spring,
-  `ResponseEntity`, `HttpStatus`, `jakarta.validation`, or JPA text in domain.
+  `ResponseEntity`, `HttpStatus`, `jakarta.validation`, or JPA text in domain. Since Lab 5 it
+  also checks that no Java file contains the dev token secret or `{noop}`.
+
+Lab 5 adds these tests:
+
+- `SecurityRulesTest` is a `@WebMvcTest` slice that imports the real SecurityConfiguration, mocks
+  the services and the `JwtDecoder`, and uses `jwt()` test tokens. It locks: no token is 401
+  `UNAUTHENTICATED` and the service is not called; a bad token is 401; REQUESTER on approve is 403
+  `FORBIDDEN` and the service is not called; APPROVER on approve succeeds with the actor from the
+  token; health is 200 without a token; `/api/me` returns the token's user; login returns
+  `Bearer` and 900; a bad login is one 401 message; a blank password is 400.
+- `TokenServiceTest` starts no web layer. It signs a token with a 32+ byte test secret and decodes
+  it: subject, `roles` without `ROLE_`, issuer, HS256, and a future 15-minute expiry. Tokens from
+  another issuer or another secret are rejected.
+- `ApprovalServiceTest` checks `@PreAuthorize` on the real service: REQUESTER and anonymous calls
+  are refused before the store is touched; APPROVER moves DRAFT to APPROVED; a second approval
+  and an unknown id store nothing.
+- `JwtPropertiesTest` shows that a short or missing secret stops the startup.
 
 See `docs/VERIFICATION.md` for actual executed commands and results.
 
@@ -334,6 +444,7 @@ See `docs/VERIFICATION.md` for actual executed commands and results.
 | lab-3-jdbc | Manual schema.sql, Spring JDBC, mocked port, PostgreSQL transactions |
 | midterm-extension | JPA/Hibernate and Flyway V1/V2 after the verified JDBC stage |
 | (branch lab-4) | REST POST/GET, error record, springdoc, yaml profiles, actuator health |
+| (branch lab-5) | JWT login, roles, the locked approve action, 401/403 error records, auth page |
 
 The original Lab 3 assignment explicitly forbids JPA and Flyway. Lectures 6 and 7 introduce
 them later. This repository preserves the JDBC milestone and labels ORM/migrations as the
@@ -369,13 +480,30 @@ schema. Return with `git switch main`. Merely inspecting git show does not chang
 
 1. Start PostgreSQL, run `.\mvnw.cmd -q verify`, then `java -jar app/target/app-1.0.0-SNAPSHOT.jar`.
    The log says `No active profile set, falling back to 1 default profile: "dev"`.
-2. Run the `curl.exe` calls from the running section: 201, then 404 for a random UUID.
+2. Run the login and `curl.exe` calls from the running section: 201, then 404 for a random UUID.
 3. POST PR-19 again: 409 `DUPLICATE`. In psql, `SELECT count(*) FROM purchase_request
    WHERE business_key = 'PR-19'` is still 1.
 4. POST a blank title with `-H "X-Correlation-Id: demo-42"`: 400 names the field and repeats demo-42.
 5. Open `/swagger-ui.html`: create shows 201, 400, 409; get shows 200, 400, 404.
-6. `/actuator/health` is `{"status":"UP"}`; `/actuator/env` is 404.
+6. `/actuator/health` is `{"status":"UP"}`; `/actuator/env` is closed.
 7. Show `PurchaseRequestControllerTest`, `ApiErrors`, and the three yaml files.
+
+## Lab 5 demonstration
+
+Start the application on the dev profile and open `http://localhost:8080/`.
+
+| Step in the browser | Result on the page |
+|---|---|
+| Open `/` | The product page with both roles and the dev users, not a Spring login |
+| Log in as `aliya` with a wrong password | 401 `UNAUTHENTICATED`, `bad username or password`; the form stays |
+| Log in as `aliya` / `requester-dev` | User aliya, role REQUESTER, 900 seconds; no raw token |
+| Create request | 201, status DRAFT, the id fills the request field |
+| Approve | 403 `FORBIDDEN`; the row is read again and is still DRAFT |
+| Log out, log in as `timur` / `approver-dev`, Approve | 200, status APPROVED |
+| Log out, Read | 401 `UNAUTHENTICATED`, `valid token required` |
+
+Then show the rules table above, SecurityConfiguration (rule order), ApprovalService
+(`@PreAuthorize`), TokenService, and `SecurityRulesTest`.
 
 ## Reference documentation
 

@@ -3,6 +3,8 @@ package edu.css3008.purchase.persistence;
 import edu.css3008.purchase.domain.DuplicateRequest;
 import edu.css3008.purchase.domain.PurchaseRequest;
 import edu.css3008.purchase.domain.RequestId;
+import edu.css3008.purchase.domain.RequestNotFound;
+import edu.css3008.purchase.domain.RequestStatus;
 import edu.css3008.purchase.domain.RequestStore;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
@@ -45,6 +47,16 @@ public class RequestJpa implements RequestStore {
     public Optional<PurchaseRequest> findById(RequestId id) {
         return Optional.ofNullable(entityManager.find(RequestEntity.class, id.value()))
                 .map(RequestEntity::toDomain);
+    }
+
+    @Override
+    public void updateStatus(RequestId id, RequestStatus status) {
+        RequestEntity entity = entityManager.find(RequestEntity.class, id.value());
+        if (entity == null) {
+            throw new RequestNotFound(id);
+        }
+        entity.changeStatus(status);
+        entityManager.flush();
     }
 
     private boolean isUniqueViolation(Throwable failure) {

@@ -57,6 +57,18 @@ class RequestInvariantTest {
     }
 
     @Test
+    void withStatusKeepsEverythingElse() {
+        PurchaseRequest draft = PurchaseRequest.draft(RequestId.newId(), "PR-19", "Office chairs");
+        PurchaseRequest approved = draft.withStatus(RequestStatus.APPROVED);
+        assertEquals(RequestStatus.APPROVED, approved.status());
+        assertEquals(draft.id(), approved.id());
+        assertEquals(draft.businessKey(), approved.businessKey());
+        assertEquals(draft.title(), approved.title());
+        assertEquals(draft.createdAt(), approved.createdAt());
+        assertEquals(RequestStatus.DRAFT, draft.status());
+    }
+
+    @Test
     void createsDraftAndNormalizesRequiredText() {
         PurchaseRequest request = PurchaseRequest.draft(RequestId.newId(), " PR-19 ", " Office chairs ");
         assertEquals("PR-19", request.businessKey());

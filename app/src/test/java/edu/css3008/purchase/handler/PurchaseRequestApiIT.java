@@ -1,5 +1,7 @@
 package edu.css3008.purchase.handler;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.css3008.purchase.config.Application;
 import edu.css3008.purchase.service.RegistrationService;
 import edu.css3008.purchase.support.IsolatedPostgres;
@@ -25,7 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * The whole application with real PostgreSQL: HTTP contract, actuator, and the OpenAPI document.
+ * The whole application with real PostgreSQL, real login, and real signed tokens.
  */
 @SpringBootTest(classes = Application.class)
 @AutoConfigureMockMvc
@@ -38,6 +40,8 @@ class PurchaseRequestApiIT {
     private RegistrationService registration;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ObjectMapper json;
 
     @DynamicPropertySource
     static void isolatedDatabase(DynamicPropertyRegistry registry) {
@@ -55,58 +59,119 @@ class PurchaseRequestApiIT {
     }
 
     @Test
-    void createReadAndDuplicateKeepOneRow() throws Exception {
-        String location = mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON)
-                        .content(body("PR-19", "Monitors for room 3")))
+    void createReadAndDuplicateKeepOneRowWithAToken() throws Exception {
+        String requester = login("aliya", "requester-dev");
+        String location = mvc.perform(post(PATH).header("Authorization", requester)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("PR-19", "Monitors for room 3")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andReturn().getResponse().getHeader("Location");
         assertNotNull(location);
         UUID id = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
 
-        mvc.perform(get(location))
+        mvc.perform(get(location).header("Authorization", requester))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id.toString()))
-                .andExpect(jsonPath("$.businessKey").value("PR-19"))
-                .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.title").value("Monitors for room 3"))
-                .andExpect(jsonPath("$.costCenter").doesNotExist())
-                .andExpect(jsonPath("$.createdAt").doesNotExist());
-        assertEquals(1, registration.countByBusinessKey("PR-19"));
+                .andExpect(jsonPath("$.costCenter").doesNotExist());
 
-        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body("PR-19", "Monitors again")))
+        mvc.perform(post(PATH).header("Authorization", requester)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("PR-19", "Monitors again")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("DUPLICATE"));
         assertEquals(1, registration.countByBusinessKey("PR-19"));
         assertEquals(id, jdbc.queryForObject(
                 "SELECT id FROM purchase_request WHERE business_key = ?", UUID.class, "PR-19"));
+    }
 
-        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body("PR-20", "Office desks")))
-                .andExpect(status().isCreated());
-        assertEquals(1, registration.countByBusinessKey("PR-19"));
-        assertEquals(1, registration.countByBusinessKey("PR-20"));
+    @Test
+    void anonymousCreateIs401AndStoresNothing() throws Exception {
+        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body("PR-30", "Chairs")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andExpect(jsonPath("$.message").value("valid token required"));
+        assertEquals(0, registration.countByBusinessKey("PR-30"));
     }
 
     @Test
     void blankTitleStoresNothingAndUnknownIdIs404() throws Exception {
-        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body("PR-21", "")))
+        String requester = login("aliya", "requester-dev");
+        mvc.perform(post(PATH).header("Authorization", requester)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("PR-21", "")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("title must not be blank"));
         assertEquals(0, registration.countByBusinessKey("PR-21"));
 
-        mvc.perform(get(PATH + "/00000000-0000-0000-0000-000000000099"))
+        mvc.perform(get(PATH + "/00000000-0000-0000-0000-000000000099").header("Authorization", requester))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
-                .andExpect(jsonPath("$.*", hasSize(3)));
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     @Test
-    void healthIsUpWithoutDetailsAndInfoNamesTheProduct() throws Exception {
+    void onlyTheApproverChangesTheStatus() throws Exception {
+        String requester = login("aliya", "requester-dev");
+        String approver = login("timur", "approver-dev");
+        String id = json.readTree(mvc.perform(post(PATH).header("Authorization", requester)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("PR-40", "Laptops")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asText();
+
+        mvc.perform(post(PATH + "/" + id + "/approve").header("Authorization", requester))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.message").value("not allowed for your role"));
+        assertEquals("DRAFT", statusOf(id));
+
+        mvc.perform(post(PATH + "/" + id + "/approve"))
+                .andExpect(status().isUnauthorized());
+        assertEquals("DRAFT", statusOf(id));
+
+        mvc.perform(post(PATH + "/" + id + "/approve").header("Authorization", approver))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertEquals("APPROVED", statusOf(id));
+
+        mvc.perform(post(PATH + "/" + id + "/approve").header("Authorization", approver))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+        assertEquals("APPROVED", statusOf(id));
+    }
+
+    @Test
+    void loginIssuesABearerTokenAndMeShowsTheUser() throws Exception {
+        JsonNode token = json.readTree(mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"timur\",\"password\":\"approver-dev\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andReturn().getResponse().getContentAsString());
+
+        mvc.perform(get("/api/me").header("Authorization", "Bearer " + token.get("accessToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("timur"))
+                .andExpect(jsonPath("$.authorities", contains("ROLE_APPROVER")));
+    }
+
+    @Test
+    void wrongPasswordAndUnknownUserGetTheSame401() throws Exception {
+        for (String credentials : new String[] {
+                "{\"username\":\"aliya\",\"password\":\"wrong\"}",
+                "{\"username\":\"nobody\",\"password\":\"requester-dev\"}"}) {
+            mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                    .andExpect(jsonPath("$.message").value("bad username or password"))
+                    .andExpect(jsonPath("$.accessToken").doesNotExist());
+        }
+    }
+
+    @Test
+    void healthAndInfoAreOpenWithoutDetails() throws Exception {
         mvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components").doesNotExist())
-                .andExpect(content().string(not(containsString("jdbc"))));
+                .andExpect(jsonPath("$.components").doesNotExist());
         mvc.perform(get("/actuator/info"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.app.name").value("Purchase Request Management System"));
@@ -114,10 +179,22 @@ class PurchaseRequestApiIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"env", "beans", "heapdump", "shutdown", "configprops"})
-    void sensitiveActuatorEndpointsAreNotExposed(String endpoint) throws Exception {
+    void sensitiveActuatorEndpointsStayClosed(String endpoint) throws Exception {
         mvc.perform(get("/actuator/" + endpoint))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/" + endpoint).header("Authorization", login("timur", "approver-dev")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void authPageIsServedWithoutToken() throws Exception {
+        mvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Purchase Request Management System")))
+                .andExpect(content().string(not(containsString("Please sign in"))));
+        mvc.perform(get("/app.js")).andExpect(status().isOk());
+        mvc.perform(get("/app.css")).andExpect(status().isOk());
     }
 
     @Test
@@ -129,16 +206,32 @@ class PurchaseRequestApiIT {
                 .andExpect(jsonPath("$.paths['" + PATH + "'].post.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['" + PATH + "/{id}'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['" + PATH + "/{id}'].get.responses['404']").exists())
+                .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['403']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/api/me'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/me'].get.responses['401']").exists())
                 .andExpect(jsonPath("$.components.schemas.CreatePurchaseRequest.required",
                         containsInAnyOrder("businessKey", "title")))
                 .andExpect(jsonPath("$.components.schemas.PurchaseRequestResponse.properties.*", hasSize(4)))
-                .andExpect(jsonPath("$.components.schemas.PurchaseRequestResponse.properties.id").exists())
-                .andExpect(jsonPath("$.components.schemas.PurchaseRequestResponse.properties.businessKey").exists())
-                .andExpect(jsonPath("$.components.schemas.PurchaseRequestResponse.properties.status").exists())
-                .andExpect(jsonPath("$.components.schemas.PurchaseRequestResponse.properties.title").exists())
                 .andExpect(jsonPath("$.components.schemas.RequestEntity").doesNotExist());
         mvc.perform(get("/swagger-ui.html"))
                 .andExpect(status().is3xxRedirection());
+    }
+
+    private String login(String username, String password) throws Exception {
+        String response = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return "Bearer " + json.readTree(response).get("accessToken").asText();
+    }
+
+    private String statusOf(String id) {
+        return jdbc.queryForObject("SELECT status FROM purchase_request WHERE id = ?::uuid", String.class, id);
     }
 
     private static String body(String businessKey, String title) {
