@@ -17,6 +17,10 @@ public record PurchaseRequest(RequestId id, String businessKey, RequestStatus st
         return new PurchaseRequest(id, businessKey, RequestStatus.DRAFT, title, Instant.now());
     }
 
+    public PurchaseRequest withStatus(RequestStatus newStatus) {
+        return new PurchaseRequest(id, businessKey, newStatus, title, createdAt);
+    }
+
     private static String requiredText(String value, String name) {
         Objects.requireNonNull(value, name + " must not be null");
         if (value.isBlank()) {

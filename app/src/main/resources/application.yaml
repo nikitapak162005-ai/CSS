@@ -39,3 +39,9 @@ management:
 info:
   app:
     name: Purchase Request Management System
+
+# The token secret is not here. Each profile supplies app.jwt.secret.
+app:
+  jwt:
+    issuer: purchases
+    lifetime: 15m

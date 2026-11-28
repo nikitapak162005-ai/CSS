@@ -1,6 +1,9 @@
 package edu.css3008.purchase;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,6 +30,15 @@ class SourceRulesTest {
     void domainHasNoSpringWebOrValidationTypes() throws IOException {
         assertEquals(List.of(), filesContaining(DOMAIN_SOURCES,
                 "org.springframework", "ResponseEntity", "HttpStatus", "jakarta.validation", "jakarta.persistence"));
+    }
+
+    @Test
+    void javaSourcesContainNoTokenSecretAndNoPlainPasswordStorage() throws IOException {
+        PropertySource<?> dev = new YamlPropertySourceLoader()
+                .load("dev", new ClassPathResource("application-dev.yaml")).get(0);
+        String devSecret = String.valueOf(dev.getProperty("app.jwt.secret"));
+        assertTrue(devSecret.length() >= 32, "The dev secret must have at least 32 characters");
+        assertEquals(List.of(), filesContaining(APP_SOURCES, devSecret, "{noop}"));
     }
 
     private static List<Path> filesContaining(Path root, String... forbidden) throws IOException {

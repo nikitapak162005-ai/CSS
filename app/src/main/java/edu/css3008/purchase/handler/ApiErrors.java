@@ -2,12 +2,16 @@ package edu.css3008.purchase.handler;
 
 import edu.css3008.purchase.domain.DuplicateRequest;
 import edu.css3008.purchase.domain.RequestNotFound;
+import edu.css3008.purchase.domain.TransitionRejected;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -27,7 +31,6 @@ import java.util.stream.Collectors;
  */
 @RestControllerAdvice
 public class ApiErrors {
-    static final String CORRELATION_HEADER = "X-Correlation-Id";
     private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -68,6 +71,28 @@ public class ApiErrors {
         return error(HttpStatus.CONFLICT, "DUPLICATE", failure.getMessage(), request);
     }
 
+    @ExceptionHandler(TransitionRejected.class)
+    ResponseEntity<ApiError> rejectedTransition(TransitionRejected failure, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "INVALID_TRANSITION", failure.getMessage(), request);
+    }
+
+    /** Wrong username and wrong password get the same answer, so no one learns which names exist. */
+    @ExceptionHandler(BadCredentialsException.class)
+    ResponseEntity<ApiError> badLogin(HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "bad username or password", request);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ApiError> unauthenticated(HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "valid token required", request);
+    }
+
+    /** The second lock: @PreAuthorize on the service method. */
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ApiError> forbidden(HttpServletRequest request) {
+        return error(HttpStatus.FORBIDDEN, "FORBIDDEN", "not allowed for your role", request);
+    }
+
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     ResponseEntity<ApiError> unsupportedMethod(HttpServletRequest request) {
         return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "method not allowed", request);
@@ -81,7 +106,7 @@ public class ApiErrors {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception failure, HttpServletRequest request) {
-        String correlationId = correlation(request);
+        String correlationId = CorrelationId.from(request);
         log.error("Unexpected error, correlationId={}", correlationId, failure);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ApiError("INTERNAL", "unexpected error", correlationId));
@@ -89,15 +114,7 @@ public class ApiErrors {
 
     private ResponseEntity<ApiError> error(HttpStatus status, String code, String message,
                                            HttpServletRequest request) {
-        return ResponseEntity.status(status).body(new ApiError(code, message, correlation(request)));
-    }
-
-    private static String correlation(HttpServletRequest request) {
-        String id = request.getHeader(CORRELATION_HEADER);
-        if (id == null || id.isBlank()) {
-            return UUID.randomUUID().toString();
-        }
-        return id;
+        return ResponseEntity.status(status).body(new ApiError(code, message, CorrelationId.from(request)));
     }
 
     /** Turns a JSON field name such as businessKey into the words "business key". */
