@@ -579,8 +579,7 @@ Use a new DRAFT request for each failure demonstration. A repeated APPROVED requ
   commit, no duplicate downstream call, and refusal before the budget call for REQUESTER.
 - All earlier status, JDBC-era rollback, migration, REST, JWT, and role behavior remains tested.
 
-See docs/LABS_4_5_REVIEW.md for the audit of Claude's earlier work, docs/DEFENSE_GUIDE.md for
-short English defense scripts for every laboratory, and docs/VERIFICATION.md for actual results.
+See docs/VERIFICATION.md for actual results.
 
 ## Docker and CI (Lab 6)
 
@@ -606,7 +605,7 @@ $env:CSS_DB_PASSWORD = 'css'
 $env:CSS_JWT_SECRET = ((Get-Content app/src/main/resources/application-dev.yaml | Select-String '^    secret:').Line -replace '^    secret:\s*', '').Trim()
 $env:CSS_DOWNSTREAM_BASE_URL = 'http://host.docker.internal:9090'
 
-docker run --rm --name purchase-requests-lab6 -p 8080:8080 -e SPRING_PROFILES_ACTIVE=prod -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET -e CSS_DOWNSTREAM_BASE_URL purchase-requests:local
+docker run --rm --name purchase-requests-lab6 -p 127.0.0.1:8080:8080 -e SPRING_PROFILES_ACTIVE=prod -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET -e CSS_DOWNSTREAM_BASE_URL purchase-requests:local
 ~~~
 
 The environment variable names match the existing production profile. Container localhost is
@@ -632,21 +631,26 @@ DB_PASSWORD are supplied for the mandatory integration tests; no production data
 There is no deploy job and no image push. Actual CI and container proof are recorded in
 docs/VERIFICATION.md after execution; creating a workflow is not itself a green run.
 
-Verified green run: [Lab 6 verify on PostgreSQL 16](https://github.com/nikitapak162005-ai/CSS/actions/runs/47507829049)
-for implementation commit d9a1578. All workflow steps completed successfully.
+Verified green run: [Lab 6 verify on PostgreSQL 16](https://github.com/nikitapak162005-ai/CSS/actions/runs/47508652033)
+for commit 6205b0c. All workflow steps completed successfully. The earlier implementation run
+for d9a1578 also passed.
 
 ### Local container checkpoint (2026-12-05)
 
-Docker Desktop and WSL are installed on the prepared workstation. Windows requires a restart
-to activate VirtualMachinePlatform. Until that restart, the Linux daemon cannot start, so
-docker build and the running-container health proof are still pending. The successful direct
-JAR health check is separate evidence and is not presented as a container check.
+After the required Windows restart, Docker's Linux engine started successfully. The image
+purchase-requests:local was built from the root Dockerfile and run with the prod profile,
+using PostgreSQL on the host through host.docker.internal:55432/css.
 
-After restarting Windows, start and check Docker with the machine-local helper:
+The actual running container returned health 200 with {"status":"UP"}; env, heapdump, and
+metrics returned 404. Its process user was app, UID 10001. The runtime contained the JAR,
+without Maven or the source tree. Flyway validated both migrations, then Hibernate validated
+the mapping. Host PostgreSQL stayed bound to localhost; no database or access rule was reset.
+
+To start and check Docker on this workstation, use the machine-local helper:
 
 ~~~powershell
 & "$env:USERPROFILE\.codex\tools\css3008\docker-desktop\start-and-check-docker.ps1"
 ~~~
 
-Then follow the build/run commands above and record the actual container results. No public
-application or image registry deployment is part of this coursework.
+Then follow the build/run commands above. Full recorded results are in docs/VERIFICATION.md.
+No public application or image registry deployment is part of this coursework.

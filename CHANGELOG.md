@@ -8,5 +8,5 @@
 - Delivery: non-root Java 21 Dockerfile and GitHub Actions PostgreSQL 16 verify job.
 - Local verification: 133 unit tests and 32 PostgreSQL integration tests passed.
 - GitHub Actions verify passed on PostgreSQL 16 for implementation commit d9a1578.
-- Local container verification awaits the Windows restart required by Docker/WSL installation.
+- Local container verified after restart: prod profile, host PostgreSQL, health 200, hidden endpoints 404, UID 10001.
 - Frozen: bug fixes only until the defense.

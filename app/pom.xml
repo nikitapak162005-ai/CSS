@@ -30,6 +30,11 @@
         <version>3.5.2</version>
         <configuration>
           <argLine>-Duser.language=en -Duser.country=US</argLine>
+          <!-- Each cached test context keeps its own pool. Small pools fit a 40-connection server. -->
+          <systemPropertyVariables>
+            <spring.datasource.hikari.maximum-pool-size>3</spring.datasource.hikari.maximum-pool-size>
+            <spring.datasource.hikari.minimum-idle>1</spring.datasource.hikari.minimum-idle>
+          </systemPropertyVariables>
         </configuration>
         <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
       </plugin>

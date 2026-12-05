@@ -92,8 +92,8 @@ No pull request was created by this implementation.
 
 ## Lab 6 verification (2026-12-05)
 
-The working branch is lab-6, based on Claude's lab-5 commit 2be3e37. Static review of the
-earlier work is in LABS_4_5_REVIEW.md. The original lab-4 and lab-5 branches remain preserved.
+The working branch is lab-6, based on the lab-5 commit 2be3e37. The original lab-4 and lab-5
+branches remain preserved.
 
 | Executed command | Actual result |
 |---|---|
@@ -136,7 +136,7 @@ completed with conclusion success for implementation commit
 d9a157886b77f6da552c86ec62782cd65564a3ae. Its verify job and every step succeeded, including
 the PostgreSQL 16 service, Temurin 21 setup, and mvn -B -ntp verify. There is no deploy job.
 
-### Docker installation and remaining blocker
+### Initial Docker installation checkpoint (before the manual restart)
 
 The user authorized Docker Desktop installation. Docker Desktop 4.101.0, Docker CLI 29.10.1,
 Compose 5.8.1, and WSL 3.0.5 were installed. The official Docker installer checksum and
@@ -153,8 +153,70 @@ After a manual Windows restart, run the machine-local helper:
 & "$env:USERPROFILE\.codex\tools\css3008\docker-desktop\start-and-check-docker.ps1"
 ```
 
-Then use the README Docker commands. If Docker is not yet on PATH, its installed executable is
+At that checkpoint the next step was to use the README Docker commands. If Docker is not yet on PATH, its installed executable is
 C:/Users/user/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe. Start the saved
 PostgreSQL cluster again after restart. Verify host.docker.internal reaches it, build the image,
 run the prod container, and record health200/env404/heapdump404/non-root UID10001 before
 claiming full Lab 6 container completion. Do not rewrite V1/V2 or reset the historical database.
+
+### Completed Docker proof after the manual restart (2026-12-05)
+
+The user restarted Windows. Docker's Linux daemon became ready (29.10.1), and the original
+PostgreSQL cluster was started again on 127.0.0.1:55432. No PostgreSQL listen-address or
+pg_hba changes were required: Docker Desktop's host forwarding reached the saved cluster.
+
+Executed docker build --progress=plain -t purchase-requests:local . from the repository root.
+The multi-stage Maven build and image export both completed successfully. Tests were skipped
+only in that image-build stage as permitted by the assignment; the real verify runs remain
+recorded above and in Actions.
+
+Image: purchase-requests:local, ID
+sha256:1fef857be0aac9783e60dec201b98adebd57dae9d2718552885f1f8271169158.
+The final Java runtime reported version 21.0.13.1. The configured image user is app.
+
+Started the image with SPRING_PROFILES_ACTIVE=prod and the README's runtime environment
+variables, PostgreSQL URL jdbc:postgresql://host.docker.internal:55432/css, and port mapping
+127.0.0.1:8080:8080. Runtime settings were passed through environment variables without
+printing sensitive values. No Dockerfile ARG or ENV embeds a production secret; the packaged
+JAR still includes the documented classroom-only dev configuration. The log confirmed prod, the noUsers account bean,
+PostgreSQL 17.11, Flyway version 2 with valid checksums, and successful Hibernate validation.
+
+Actual HTTP checks used curl.exe --noproxy '*' against the running container:
+
+| Check | Actual result |
+|---|---|
+| GET /actuator/health | 200, exactly {"status":"UP"} |
+| GET /actuator/env | 404, NOT_FOUND error record |
+| GET /actuator/heapdump | 404, NOT_FOUND error record |
+| GET /actuator/metrics | 404, NOT_FOUND error record |
+| docker exec purchase-requests-lab6 id -u | 10001 |
+| docker exec purchase-requests-lab6 id | app, non-root |
+| Runtime file/command check | /app/app.jar exists; /src and Maven are absent |
+
+Both http://127.0.0.1:8080 and http://localhost:8080 returned health200. A preliminary
+PowerShell readiness probe did not observe the response; direct curl checks with explicit
+proxy bypass confirmed the real result above. This was a probe issue, not a failed application.
+
+Actions run [47508652033](https://github.com/nikitapak162005-ai/CSS/actions/runs/47508652033)
+also completed successfully for documentation checkpoint 6205b0c. Together with the earlier
+implementation run, it verifies the Java tests against PostgreSQL16. Local container proof
+uses the real host PostgreSQL17.11 and is separately established above.
+
+The Docker restart blocker is resolved. All required Lab 6 verification categories now have
+actual evidence. The project remains frozen for bug fixes and defense documentation only.
+
+### Freeze bug fix: test connection pools (2026-12-05)
+
+A later local `mvn -q clean verify` failed in 11 PostgreSQL integration tests with
+`FATAL: sorry, too many clients already`. The local cluster allows 40 connections. Each cached
+Spring test context kept a default Hikari pool of 10, and the running container held 10 more.
+GitHub Actions was not affected because its PostgreSQL 16 service allows more connections.
+
+Fix: Failsafe now sets `spring.datasource.hikari.maximum-pool-size=3` and `minimum-idle=1` for
+integration tests only. Application code and runtime configuration are unchanged.
+
+After the fix, with the container still running, `mvn -q clean verify` passed: 133 unit tests
+and 32 PostgreSQL integration tests, no failures, errors, or skips. The running container was
+checked again: health 200 `{"status":"UP"}`, env/heapdump/metrics 404, `uid=10001(app)`,
+profile prod, and no password or secret variable in the image configuration. The container was
+then stopped; the image purchase-requests:local remains.
