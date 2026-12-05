@@ -1,10 +1,8 @@
 package edu.css3008.purchase.handler;
 
-import java.io.IOException;
 import java.util.Objects;
 
-import edu.css3008.purchase.client.ApprovalGateway;
-import edu.css3008.purchase.domain.ApprovalUnavailable;
+import edu.css3008.purchase.domain.ApprovalGateway;
 import edu.css3008.purchase.domain.RequestId;
 import edu.css3008.purchase.domain.RequestStatus;
 import edu.css3008.purchase.service.RequestService;
@@ -21,11 +19,7 @@ public final class ApprovalHandler {
     public RequestStatus approve(RequestId id, RequestStatus from, boolean procurementHold) {
         Objects.requireNonNull(id, "Request ID must not be null");
         RequestStatus approved = requests.move(from, RequestStatus.APPROVED, procurementHold);
-        try {
-            gateway.requestApproval(id);
-        } catch (IOException exception) {
-            throw new ApprovalUnavailable(id, exception);
-        }
+        gateway.requestApproval(id);
         return approved;
     }
 }

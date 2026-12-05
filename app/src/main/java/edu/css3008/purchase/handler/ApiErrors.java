@@ -1,6 +1,8 @@
 package edu.css3008.purchase.handler;
 
 import edu.css3008.purchase.domain.DuplicateRequest;
+import edu.css3008.purchase.domain.DownstreamUnavailable;
+import edu.css3008.purchase.domain.DownstreamRejected;
 import edu.css3008.purchase.domain.RequestNotFound;
 import edu.css3008.purchase.domain.TransitionRejected;
 import jakarta.servlet.http.HttpServletRequest;
@@ -76,6 +78,17 @@ public class ApiErrors {
         return error(HttpStatus.CONFLICT, "INVALID_TRANSITION", failure.getMessage(), request);
     }
 
+    @ExceptionHandler(DownstreamUnavailable.class)
+    ResponseEntity<ApiError> downstreamUnavailable(HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "DOWNSTREAM", "downstream unavailable", request);
+    }
+
+    @ExceptionHandler(DownstreamRejected.class)
+    ResponseEntity<ApiError> downstreamRejected(HttpServletRequest request) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, "DOWNSTREAM_REJECTED",
+                "downstream rejected the request", request);
+    }
+
     /** Wrong username and wrong password get the same answer, so no one learns which names exist. */
     @ExceptionHandler(BadCredentialsException.class)
     ResponseEntity<ApiError> badLogin(HttpServletRequest request) {
@@ -106,7 +119,7 @@ public class ApiErrors {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception failure, HttpServletRequest request) {
-        String correlationId = CorrelationId.from(request);
+        String correlationId = CorrelationId.current();
         log.error("Unexpected error, correlationId={}", correlationId, failure);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ApiError("INTERNAL", "unexpected error", correlationId));
@@ -114,7 +127,7 @@ public class ApiErrors {
 
     private ResponseEntity<ApiError> error(HttpStatus status, String code, String message,
                                            HttpServletRequest request) {
-        return ResponseEntity.status(status).body(new ApiError(code, message, CorrelationId.from(request)));
+        return ResponseEntity.status(status).body(new ApiError(code, message, CorrelationId.current()));
     }
 
     /** Turns a JSON field name such as businessKey into the words "business key". */

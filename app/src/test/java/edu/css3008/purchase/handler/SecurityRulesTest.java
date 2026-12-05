@@ -162,10 +162,10 @@ class SecurityRulesTest {
     @Test
     void unlistedPathsAreDenied() throws Exception {
         mvc.perform(get("/api/v2/anything").with(approver())).andExpect(status().isForbidden());
-        mvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
         mvc.perform(get("/actuator/env").with(approver()))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mvc.perform(get("/internal").with(approver())).andExpect(status().isForbidden());
     }
 

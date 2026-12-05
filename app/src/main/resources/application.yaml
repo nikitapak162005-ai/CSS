@@ -18,6 +18,7 @@ spring:
     validate-migration-naming: true
 
 server:
+  port: ${PORT:8080}
   error:
     include-stacktrace: never
     include-message: never
@@ -45,3 +46,7 @@ app:
   jwt:
     issuer: purchases
     lifetime: 15m
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"

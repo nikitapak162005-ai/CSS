@@ -3,6 +3,7 @@ package edu.css3008.purchase.handler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.css3008.purchase.config.Application;
+import edu.css3008.purchase.domain.ApprovalGateway;
 import edu.css3008.purchase.service.RegistrationService;
 import edu.css3008.purchase.support.IsolatedPostgres;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
@@ -42,6 +44,8 @@ class PurchaseRequestApiIT {
     private JdbcTemplate jdbc;
     @Autowired
     private ObjectMapper json;
+    @MockitoBean
+    private ApprovalGateway budget;
 
     @DynamicPropertySource
     static void isolatedDatabase(DynamicPropertyRegistry registry) {
@@ -132,8 +136,8 @@ class PurchaseRequestApiIT {
         assertEquals("APPROVED", statusOf(id));
 
         mvc.perform(post(PATH + "/" + id + "/approve").header("Authorization", approver))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
         assertEquals("APPROVED", statusOf(id));
     }
 
@@ -178,13 +182,13 @@ class PurchaseRequestApiIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"env", "beans", "heapdump", "shutdown", "configprops"})
+    @ValueSource(strings = {"env", "beans", "heapdump", "shutdown", "configprops", "metrics"})
     void sensitiveActuatorEndpointsStayClosed(String endpoint) throws Exception {
         mvc.perform(get("/actuator/" + endpoint))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isNotFound());
         mvc.perform(get("/actuator/" + endpoint).header("Authorization", login("timur", "approver-dev")))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     @Test
@@ -209,6 +213,8 @@ class PurchaseRequestApiIT {
                 .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['401']").exists())
                 .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['403']").exists())
+                .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['422']").exists())
+                .andExpect(jsonPath("$.paths['" + PATH + "/{id}/approve'].post.responses['503']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").exists())

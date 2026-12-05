@@ -1,22 +1,17 @@
 package edu.css3008.purchase.handler;
 
-import jakarta.servlet.http.HttpServletRequest;
-
-import java.util.UUID;
+import org.slf4j.MDC;
 
 /**
- * Reads X-Correlation-Id from the caller, or mints a new id when the header is missing or blank.
+ * Reads the id already chosen by CorrelationFilter. Error handlers never create another id.
  */
 final class CorrelationId {
     static final String HEADER = "X-Correlation-Id";
 
     private CorrelationId() {}
 
-    static String from(HttpServletRequest request) {
-        String id = request.getHeader(HEADER);
-        if (id == null || id.isBlank()) {
-            return UUID.randomUUID().toString();
-        }
-        return id;
+    static String current() {
+        String id = MDC.get("correlationId");
+        return id == null || id.isBlank() ? "missing" : id;
     }
 }

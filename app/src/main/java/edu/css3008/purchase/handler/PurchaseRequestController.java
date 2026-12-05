@@ -90,6 +90,10 @@ public class PurchaseRequestController {
             @ApiResponse(responseCode = "404", description = "No purchase request has this UUID",
                     content = @Content(schema = @Schema(implementation = ApiError.class))),
             @ApiResponse(responseCode = "409", description = "The status rules forbid this move",
+                    content = @Content(schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "422", description = "The required budget check rejected the request",
+                    content = @Content(schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "503", description = "The required budget service is unavailable",
                     content = @Content(schema = @Schema(implementation = ApiError.class)))
     })
     public PurchaseRequestResponse approve(@PathVariable UUID id, Authentication caller) {

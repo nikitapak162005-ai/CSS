@@ -86,6 +86,34 @@ on the dev profile:
   `/actuator/health` 200 `{"status":"UP"}`.
 
 The semester repository is [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
-No Docker application image or external HTTP adapter was created. The REST API was added in
-Lab 4. No pull request had been opened when this record was written.
-No environmental blocker remained after installing the portable local tools.
+The REST API was added in Lab 4. At the historical Lab 5 checkpoint there was no Docker image
+or real external HTTP adapter. Lab 6 adds those delivery definitions and the budget adapter.
+No pull request was created by this implementation.
+
+## Lab 6 verification (2026-12-05)
+
+The working branch is lab-6, based on Claude's lab-5 commit 2be3e37. Static review of the
+earlier work is in LABS_4_5_REVIEW.md. The original lab-4 and lab-5 branches remain preserved.
+
+| Executed command | Actual result |
+|---|---|
+| .\\mvnw.cmd -q test, outside the restricted sandbox | Passed: 133 unit tests |
+| .\\mvnw.cmd -q verify, with the prepared PostgreSQL environment | Passed: 133 unit tests and 32 PostgreSQL integration tests; 0 failures, errors, or skips |
+
+The successful local database run used real PostgreSQL 17.11 on 127.0.0.1:55432 and fresh
+owned schemas in css3008_midterm. It did not reset the historical Lab 3 or public tables.
+PostgreSQL 16 verification is assigned to the GitHub Actions service, not inferred from this run.
+
+The first sandboxed unit-test attempt could not create local sockets (Permission denied:
+connect). It was stopped. The successful runs above executed with the required permission;
+the socket tests were not mocked or disabled to work around that restriction.
+
+New evidence includes a real one-second HTTP response exceeding a 200ms client timeout,
+single POSTs on fast 503/400 responses, proper 429/5xx versus other 4xx mapping, one shared
+correlation ID, privacy-safe failure logs, and unchanged DRAFT database state after 503/422.
+A successful approval commits; repeating it returns 200 without another budget call.
+Anonymous health stays 200; unexposed actuator endpoints now return 404.
+
+Docker and remote Actions results must be recorded separately after execution. At this
+checkpoint Docker Desktop/WSL installation is in progress with the user's authorization;
+no image build, running-container health result, or green Actions run is claimed yet.

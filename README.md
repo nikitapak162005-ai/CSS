@@ -1,9 +1,10 @@
 # Purchase Request Management System
 
-CSS-3008 Corporate Development: one Java 21 project developed through five laboratories
+CSS-3008 Corporate Development: one Java 21 project developed through six laboratories
 and a Midterm extension. The current version uses Spring Boot 3.4.5, PostgreSQL,
 JPA/Hibernate, Flyway, a small REST API (Lab 4), and Spring Security with JWT plus an auth
-page (Lab 5). The original JDBC-only Lab 3 is preserved at Git tag `lab-3-jdbc`.
+page (Lab 5). Lab 6 adds the required budget call, correlation IDs, Docker, and CI.
+The original JDBC-only Lab 3 is preserved at Git tag `lab-3-jdbc`.
 
 Repository: [nikitapak162005-ai/CSS](https://github.com/nikitapak162005-ai/CSS).
 
@@ -46,7 +47,7 @@ purchase-request-management/       Maven parent
       config/                     Application, beans, security rules, users, yaml properties
       service/                    Rule checks, approval, tokens, transaction boundaries
       dto/                        RegisterRequest input
-      client/                     ApprovalGateway outbound port
+      client/                     BudgetApprovalClient HTTP adapter
       handler/                    REST controllers, JSON records, error advice, ApprovalHandler
       persistence/                RequestEntity, RequestJpa, status mapper
     src/main/resources/
@@ -63,7 +64,7 @@ The packages have the following responsibilities:
 
 - `domain` contains request types, statuses, and business rules.
 - `dto` contains the input data for registering a request.
-- `client` contains the approval gateway interface.
+- `client` implements the plain domain ApprovalGateway using HTTP.
 - `handler` is the HTTP adapter. It receives JSON, chooses the HTTP status, and turns
   failures into the error body. It also coordinates approval and handles approval errors.
 - `config` starts Spring Boot, creates the rule chain, holds the security rules and dev users,
@@ -92,12 +93,14 @@ Spring Boot parent; dependency management does not add framework libraries to do
 | RequestEntity / RequestStatusMapper | Map the row and translate sealed statuses to/from text |
 | RequestJpa | Insert with EntityManager.persist/flush and count with a named JPQL parameter |
 | DuplicateRequest | Unchecked domain error retaining the original unique-violation cause |
-| ApprovalGateway / ApprovalHandler | Outbound approval contract and IOException translation |
+| ApprovalGateway / ApprovalHandler | Plain domain outbound contract and rule-checked approval handler |
+| BudgetApprovalClient | One required budget POST, configured timeout, domain failure mapping |
+| CorrelationFilter / CorrelationId | Choose one request ID before security and read it from MDC |
 | RequestNotFound | Unchecked domain error for a UUID that is not stored |
 | PurchaseRequestController | POST creates, GET reads; chooses 201 and the Location header |
 | CreatePurchaseRequest / PurchaseRequestResponse | JSON request and response records; the entity is never on the wire |
-| ApiError / ApiErrors | Error record and the one advice class that maps failures to 400, 404, 409, 415, 500 |
-| DownstreamProperties / DownstreamConfiguration | `app.downstream` base URL and timeout from yaml; HTTP client setup only |
+| ApiError / ApiErrors | Error record and advice, including required downstream 503 and 422 |
+| DownstreamProperties / DownstreamConfiguration | YAML base URL and timeout, observed RestClient and gateway beans |
 | TransitionRejected | Domain IllegalStateException thrown when a status rule refuses a move |
 | SecurityConfiguration | Filter chain rules, JWT encoder and decoder, roles converter, method security |
 | AccountConfiguration | BCrypt PasswordEncoder, the two dev users, AuthenticationManager |
@@ -156,11 +159,11 @@ and ApiError. The JPA entity is not a schema.
   `CSS_DOWNSTREAM_BASE_URL`. Production sets `SPRING_PROFILES_ACTIVE=prod`. No default secret.
 - `DownstreamProperties` binds `app.downstream.base-url` and `app.downstream.timeout` with
   `@ConfigurationProperties`. The timeout is a Duration. DownstreamConfiguration uses them to
-  build the HTTP client for the approval port. Nothing calls port 9090; that is Lab 6.
+  build the HTTP client for the approval port. Lab 6 uses it for POST /budget-checks.
 - Java sources contain no `jdbc:postgresql` or `http://` text. A test checks this.
 - Actuator exposes only `health` and `info`. Health shows only `{"status":"UP"}`. Info shows the
-  product name. `env`, `beans`, `heapdump`, and `shutdown` are not exposed; since Lab 5 the
-  security chain answers them with 401 without a token and 403 with one.
+  product name. `env`, `beans`, `heapdump`, `shutdown`, `configprops`, and `metrics` are not
+  exposed and return 404, including without a token.
 
 ## Security (Lab 5)
 
@@ -176,6 +179,7 @@ move from the status table (DRAFT to APPROVED).
 | Locked action: `POST /api/v1/purchase-requests/{id}/approve` | 403 | yes | 401 |
 | `GET /api/me` | yes | yes | 401 |
 | `GET /actuator/health` and `GET /actuator/info` | anyone | anyone | allowed |
+| Unexposed actuator paths: env, beans, heapdump, shutdown, configprops, metrics | 404 | 404 | 404 |
 | The auth page: `/`, `/index.html`, `/app.css`, `/app.js` | anyone | anyone | allowed |
 | springdoc: `/swagger-ui.html`, `/swagger-ui/**`, `/v3/api-docs/**` | anyone | anyone | allowed |
 | Anything else | 403 | 403 | 401 |
@@ -203,9 +207,11 @@ are STATELESS, and form login and HTTP Basic are disabled. The credential is `Au
 `POST /api/v1/purchase-requests/{id}/approve` moves a DRAFT request to APPROVED and stores it.
 The approver is `Authentication.getName()` from the token; any JSON body is ignored. The URL
 rule and `@PreAuthorize("hasRole('APPROVER')")` on `ApprovalService.approve` require the same
-role. A REQUESTER gets 403 and the service is never called. A second approval is refused by
-RequestPolicy: 409 `INVALID_TRANSITION`, and the row does not change. The log line names the
-approver and never prints the token.
+role. A REQUESTER gets 403 and the service is never called. Lab 6 checks the budget before the
+status changes. Repeating an already successful approval returns 200 with APPROVED and makes
+no second budget call. Other forbidden moves still return 409 INVALID_TRANSITION. The domain
+policy itself continues to reject same-status transitions; idempotence is handled by the service.
+The log line names the approver and never prints the token.
 
 ### Users and the secret
 
@@ -318,7 +324,7 @@ java -jar app/target/app-1.0.0-SNAPSHOT.jar
 
 The database owner needs permission to create schemas for integration tests. Do not point this
 setup at an existing Lab 3 or shared database. The prepared Lab 3 database remains separate.
-Docker is not required.
+Direct JAR runs do not need Docker. The Lab 6 container demonstration requires Docker.
 
 ## Database schema and migrations
 
@@ -392,10 +398,9 @@ stop-on-failure, Spring wiring, status mapping, real schema constraints, UUID an
 round trips, SQL parameter binding, and migration history. The V1-to-V2 upgrade test inserts
 an existing row before V2 and proves that its data survives with the new default.
 
-ApprovalHandler uses the real business rules and a mocked ApprovalGateway. Mockito verifies
-the request ID and IOException-to-ApprovalUnavailable translation. No real HTTP call is made.
-There is no live external adapter, so the handler is constructed explicitly rather than
-registering a fake gateway bean.
+ApprovalHandler tests use real business rules and a mocked domain ApprovalGateway. The real
+BudgetApprovalClient adapter is tested separately using local HTTP sockets. Transport failures
+are translated into domain exceptions at the HTTP boundary.
 
 Lab 4 adds these tests:
 
@@ -429,8 +434,8 @@ Lab 5 adds these tests:
   it: subject, `roles` without `ROLE_`, issuer, HS256, and a future 15-minute expiry. Tokens from
   another issuer or another secret are rejected.
 - `ApprovalServiceTest` checks `@PreAuthorize` on the real service: REQUESTER and anonymous calls
-  are refused before the store is touched; APPROVER moves DRAFT to APPROVED; a second approval
-  and an unknown id store nothing.
+  are refused before the store is touched; the budget check precedes the status update; a
+  repeated approval skips the downstream; unavailable or rejected checks store no new status.
 - `JwtPropertiesTest` shows that a short or missing secret stops the startup.
 
 See `docs/VERIFICATION.md` for actual executed commands and results.
@@ -445,6 +450,7 @@ See `docs/VERIFICATION.md` for actual executed commands and results.
 | midterm-extension | JPA/Hibernate and Flyway V1/V2 after the verified JDBC stage |
 | (branch lab-4) | REST POST/GET, error record, springdoc, yaml profiles, actuator health |
 | (branch lab-5) | JWT login, roles, the locked approve action, 401/403 error records, auth page |
+| (branch lab-6) | Required budget HTTP call, correlation, Docker image definition, CI verification |
 
 The original Lab 3 assignment explicitly forbids JPA and Flyway. Lectures 6 and 7 introduce
 them later. This repository preserves the JDBC milestone and labels ORM/migrations as the
@@ -510,3 +516,118 @@ Then show the rules table above, SecurityConfiguration (rule order), ApprovalSer
 - [Spring Boot database initialization](https://docs.spring.io/spring-boot/3.4/how-to/data-initialization.html)
 - [Spring transaction rollback](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)
 - [PostgreSQL Windows binaries](https://www.postgresql.org/download/windows/)
+
+## Downstream (Lab 6)
+
+Approval requires **POST /budget-checks** before the status changes. Its JSON is
+`{"requestId":"<UUID>"}`; it does not contain the title, password, or caller's JWT.
+The base URL and the single timeout come from `app.downstream`. The dev timeout stays **2s**.
+Both connect and read timeouts use that Duration.
+
+| Budget result | API result | Stored row |
+|---|---|---|
+| 2xx | 200, APPROVED | DRAFT becomes APPROVED |
+| Timeout, connection refused, 429, or 5xx | 503, DOWNSTREAM, downstream unavailable | Stays DRAFT |
+| Other 4xx | 422, DOWNSTREAM_REJECTED, downstream rejected the request | Stays DRAFT |
+| Request is already APPROVED | 200, APPROVED; no second POST | Stays APPROVED |
+
+The POST is attempted once. There is **no read to retry**: this integration has no outbound GET.
+The application does not pretend that an unavailable budget system approved a purchase.
+
+CorrelationFilter runs before Spring Security. It preserves a nonblank, whitespace-free
+X-Correlation-Id of at most 64 characters, or generates one UUID. The same value appears in
+the response header, error body, outbound request, MDC, and a log line. Advice and security
+handlers read the chosen ID rather than generating another one. MDC is cleaned after the request.
+
+The two shipped diagnostic signals are **logs** and **metrics**. Boot's injected
+RestClient.Builder supplies in-process HTTP observations. Only health and info are exposed;
+GET /actuator/metrics remains 404. Logs contain correlationId and request/actor identifiers,
+not titles, passwords, personal records, or bearer tokens.
+
+### Local budget fixture for demonstrations
+
+This is a local testing fixture, not another production application or a real financial check.
+In a separate PowerShell window, from the project root:
+
+~~~powershell
+java scripts/BudgetStub.java success
+~~~
+
+Run the application using the PostgreSQL setup above, open http://localhost:8080/, and use
+the two dev users. A valid budget response permits the APPROVER to approve a draft.
+
+Stop the fixture with Ctrl+C and restart with another mode:
+
+~~~powershell
+java scripts/BudgetStub.java unavailable
+java scripts/BudgetStub.java rejected
+java scripts/BudgetStub.java timeout
+~~~
+
+Run one mode at a time. They return 503, return 400, or delay three seconds respectively.
+Use a new DRAFT request for each failure demonstration. A repeated APPROVED request returns
+200 without another budget call, even when the fixture is stopped.
+
+### Lab 6 verification
+
+- BudgetApprovalClientTest uses a real JDK HttpServer with no Spring or database. The timeout
+  test delays one second and uses a 200ms client. Fast 503 and 400 responses prove one POST.
+- CorrelationFilterTest uses the real security filters and checks given/replaced/generated
+  IDs, 401, 403, success, safe 500, and the exact 503/422 error records.
+- BudgetApprovalApiIT combines real signed tokens, PostgreSQL, and a real local downstream.
+  It proves the unchanged DRAFT on 503/422, correlation propagation, safe logging, successful
+  commit, no duplicate downstream call, and refusal before the budget call for REQUESTER.
+- All earlier status, JDBC-era rollback, migration, REST, JWT, and role behavior remains tested.
+
+See docs/LABS_4_5_REVIEW.md for the audit of Claude's earlier work, docs/DEFENSE_GUIDE.md for
+short English defense scripts for every laboratory, and docs/VERIFICATION.md for actual results.
+
+## Docker and CI (Lab 6)
+
+Build locally:
+
+~~~powershell
+docker build -t purchase-requests:local .
+~~~
+
+The multi-stage image builds with Maven and runs only the packaged JAR on a Java 21 JRE.
+The runtime user is app (UID 10001). The Dockerfile copies explicit module files, never
+COPY . ., and has no secret ARG or ENV. Tests are skipped only during the image build;
+the separate CI verify job executes them.
+
+For the prepared host PostgreSQL on this workstation, set the runtime values in PowerShell.
+The password below is the explicitly allowed classroom css password, not a production credential.
+The JWT secret is the classroom dev value loaded from YAML without printing it.
+
+~~~powershell
+$env:CSS_DB_URL = 'jdbc:postgresql://host.docker.internal:55432/css'
+$env:CSS_DB_USER = 'css'
+$env:CSS_DB_PASSWORD = 'css'
+$env:CSS_JWT_SECRET = ((Get-Content app/src/main/resources/application-dev.yaml | Select-String '^    secret:').Line -replace '^    secret:\s*', '').Trim()
+$env:CSS_DOWNSTREAM_BASE_URL = 'http://host.docker.internal:9090'
+
+docker run --rm --name purchase-requests-lab6 -p 8080:8080 -e SPRING_PROFILES_ACTIVE=prod -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET -e CSS_DOWNSTREAM_BASE_URL purchase-requests:local
+~~~
+
+The environment variable names match the existing production profile. Container localhost is
+not the host: the database URL uses host.docker.internal. The host database must be reachable
+from Docker; it remains separate from the application image. No public hosting is involved.
+
+In another terminal, verify the running container:
+
+~~~powershell
+curl.exe -i http://localhost:8080/actuator/health
+curl.exe -i http://localhost:8080/actuator/env
+curl.exe -i http://localhost:8080/actuator/heapdump
+docker exec purchase-requests-lab6 id -u
+~~~
+
+Required outcomes: health 200 with {"status":"UP"}, env/heapdump 404, UID 10001.
+The production profile includes no dev users, so its login endpoint rejects the classroom users.
+Use the dev application for the interactive auth-page demonstration.
+
+GitHub Actions runs on every push and pull request with PostgreSQL 16, Temurin 21, and
+`mvn -B -ntp verify`. The disposable runner credentials are css/css. DB_URL, DB_USERNAME, and
+DB_PASSWORD are supplied for the mandatory integration tests; no production database is used.
+There is no deploy job and no image push. Actual CI and container proof are recorded in
+docs/VERIFICATION.md after execution; creating a workflow is not itself a green run.
