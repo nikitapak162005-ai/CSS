@@ -7,5 +7,6 @@
 - Correlation: one ID in the header, error body, outbound call, and safe logs.
 - Delivery: non-root Java 21 Dockerfile and GitHub Actions PostgreSQL 16 verify job.
 - Local verification: 133 unit tests and 32 PostgreSQL integration tests passed.
-- Container and remote CI verification are recorded separately in docs/VERIFICATION.md.
+- GitHub Actions verify passed on PostgreSQL 16 for implementation commit d9a1578.
+- Local container verification awaits the Windows restart required by Docker/WSL installation.
 - Frozen: bug fixes only until the defense.

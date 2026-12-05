@@ -83,3 +83,12 @@ blocker. A prepared Dockerfile or workflow is not a successful build or a green 
 Preserve the historical milestone tags, V1/V2 migration bytes, real PostgreSQL integration
 tests, and the student's simple package descriptions. Do not add a second product, new table,
 public deployment, or unrelated feature to make the submission appear larger.
+
+## Verification after the audit (2026-12-05)
+
+The integrated Lab 6 verify passed locally with 133 unit tests and 32 PostgreSQL integration
+tests, with no failures, errors, or skips. The sensitive Actuator status regression is fixed
+and tested as 404. Live HTTP checks preserved create201, requester403, approver200, and the
+unchanged draft on an unavailable budget503. GitHub Actions run47507829049 succeeded on
+PostgreSQL16. Actual local Docker image/container proof awaits the required Windows restart.
+See VERIFICATION.md for the exact evidence and remaining blocker.

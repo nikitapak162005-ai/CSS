@@ -631,3 +631,22 @@ GitHub Actions runs on every push and pull request with PostgreSQL 16, Temurin 2
 DB_PASSWORD are supplied for the mandatory integration tests; no production database is used.
 There is no deploy job and no image push. Actual CI and container proof are recorded in
 docs/VERIFICATION.md after execution; creating a workflow is not itself a green run.
+
+Verified green run: [Lab 6 verify on PostgreSQL 16](https://github.com/nikitapak162005-ai/CSS/actions/runs/47507829049)
+for implementation commit d9a1578. All workflow steps completed successfully.
+
+### Local container checkpoint (2026-12-05)
+
+Docker Desktop and WSL are installed on the prepared workstation. Windows requires a restart
+to activate VirtualMachinePlatform. Until that restart, the Linux daemon cannot start, so
+docker build and the running-container health proof are still pending. The successful direct
+JAR health check is separate evidence and is not presented as a container check.
+
+After restarting Windows, start and check Docker with the machine-local helper:
+
+~~~powershell
+& "$env:USERPROFILE\.codex\tools\css3008\docker-desktop\start-and-check-docker.ps1"
+~~~
+
+Then follow the build/run commands above and record the actual container results. No public
+application or image registry deployment is part of this coursework.

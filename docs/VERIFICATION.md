@@ -114,6 +114,47 @@ correlation ID, privacy-safe failure logs, and unchanged DRAFT database state af
 A successful approval commits; repeating it returns 200 without another budget call.
 Anonymous health stays 200; unexposed actuator endpoints now return 404.
 
-Docker and remote Actions results must be recorded separately after execution. At this
-checkpoint Docker Desktop/WSL installation is in progress with the user's authorization;
-no image build, running-container health result, or green Actions run is claimed yet.
+### Live application proof
+
+The packaged JAR was started with the dev profile against the existing dedicated css database.
+A local BudgetStub in success mode listened on 127.0.0.1:9090. Unique demonstration keys were
+used; existing rows were not reset.
+
+- Create: 201. REQUESTER approval: 403. APPROVER approval: 200 with APPROVED persisted.
+- Repeated approval: 200. The fixture recorded one budget POST for both attempts.
+- The response echoed pr-live-approve as X-Correlation-Id.
+- After stopping the fixture, another new draft returned 503 DOWNSTREAM, message
+  downstream unavailable, with correlationId pr-live-downstream-offline. GET still showed DRAFT.
+- Direct JAR health: 200 UP. env, heapdump, and metrics: 404. Anonymous /api/me: 401.
+- The root auth page returned 200 and contained the product name. Browser interactions are
+  covered by the historical Lab 5 record; this new live check exercised HTTP endpoints.
+
+### GitHub Actions proof
+
+[Run 47507829049](https://github.com/nikitapak162005-ai/CSS/actions/runs/47507829049)
+completed with conclusion success for implementation commit
+d9a157886b77f6da552c86ec62782cd65564a3ae. Its verify job and every step succeeded, including
+the PostgreSQL 16 service, Temurin 21 setup, and mvn -B -ntp verify. There is no deploy job.
+
+### Docker installation and remaining blocker
+
+The user authorized Docker Desktop installation. Docker Desktop 4.101.0, Docker CLI 29.10.1,
+Compose 5.8.1, and WSL 3.0.5 were installed. The official Docker installer checksum and
+Docker Inc signature were verified. VirtualMachinePlatform was enabled, but Windows reports
+RebootPending and the backend still reports VirtualMachinePlatform not enabled until restart.
+No Windows restart was initiated automatically.
+
+Docker build and the actual running-container health/env/heapdump/UID checks are NOT yet
+executed. Neither unit tests nor the green Actions run substitutes for that local proof.
+
+After a manual Windows restart, run the machine-local helper:
+
+```powershell
+& "$env:USERPROFILE\.codex\tools\css3008\docker-desktop\start-and-check-docker.ps1"
+```
+
+Then use the README Docker commands. If Docker is not yet on PATH, its installed executable is
+C:/Users/user/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe. Start the saved
+PostgreSQL cluster again after restart. Verify host.docker.internal reaches it, build the image,
+run the prod container, and record health200/env404/heapdump404/non-root UID10001 before
+claiming full Lab 6 container completion. Do not rewrite V1/V2 or reset the historical database.
