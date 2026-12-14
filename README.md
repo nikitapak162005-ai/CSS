@@ -670,6 +670,11 @@ Then follow the build/run commands above. Full recorded results are in docs/VERI
 
 ## Server deployment (final)
 
+- **Public URL (API and frontend):** https://purchase-requests-5o9a.onrender.com
+- **Health:** https://purchase-requests-5o9a.onrender.com/actuator/health
+- **Database:** Render free PostgreSQL 17, created **2026-12-14**, expires **2027-01-13**.
+  Recreate it before that date if the defense is later.
+
 The final defense runs on Render: one Docker web service built from the root Dockerfile and one
 free PostgreSQL database. Auto-deploy on Render is off. The only deploy is the `deploy` job in
 `.github/workflows/ci.yml`: it runs after a green `verify`, only on a push to `main`, and calls

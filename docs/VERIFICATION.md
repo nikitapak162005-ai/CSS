@@ -220,3 +220,27 @@ and 32 PostgreSQL integration tests, no failures, errors, or skips. The running 
 checked again: health 200 `{"status":"UP"}`, env/heapdump/metrics 404, `uid=10001(app)`,
 profile prod, and no password or secret variable in the image configuration. The container was
 then stopped; the image purchase-requests:local remains.
+
+## Final server deployment (2026-12-14)
+
+PR #1, #2, and #3 were merged in order, so `main` (874dcd7) holds Labs 4-6. On Render, a free
+PostgreSQL 17.12 database (Frankfurt, expires 2027-01-13) and a free Docker web service were
+created. Auto-deploy is off; the first deploy was a manual first build of `main`.
+
+The deploy log showed profiles "dev", "prod", Flyway applying V1 and V2 to the empty database,
+Hibernate validation, and Tomcat on Render's port 10000. The service started in about 139 s.
+
+Checks against https://purchase-requests-5o9a.onrender.com:
+
+| Check | Result |
+|---|---|
+| GET /actuator/health | 200, status UP, no details |
+| GET /actuator/env, heapdump, metrics, beans | 404 |
+| GET / | 200, our page with the product name |
+| GET /swagger-ui/index.html | 200 |
+| Login aliya / timur | 200, Bearer tokens |
+| Create, read | 201 DRAFT, 200 |
+| Same business key, blank title, unknown UUID, key as id | 409, 400, 404, 400 |
+| Approve as REQUESTER | 403 FORBIDDEN; row still DRAFT |
+| Read without token, wrong password | 401, 401 `bad username or password` |
+| Approve as APPROVER (budget check to httpbin.org) | 200 APPROVED |
