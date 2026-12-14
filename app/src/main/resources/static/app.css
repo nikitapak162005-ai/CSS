@@ -1,0 +1,113 @@
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --text: #1c2430;
+  --muted: #5d6b7a;
+  --line: #dde3ea;
+  --accent: #1f5fbf;
+  --accent-text: #ffffff;
+  --danger: #b3261e;
+  --ok-bg: #e6f4ea;
+  --ok-text: #1e6b34;
+  --err-bg: #fdecea;
+  --err-text: #9b1c14;
+  --header: #13294b;
+  --header-text: #eef3fb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12161c;
+    --surface: #1b2129;
+    --text: #e6ebf1;
+    --muted: #9aa7b5;
+    --line: #2c3541;
+    --accent: #5b9bff;
+    --accent-text: #0b1220;
+    --danger: #ff8a80;
+    --ok-bg: #173323;
+    --ok-text: #8fd9a8;
+    --err-bg: #3a1a18;
+    --err-text: #ffb4ab;
+    --header: #0d1b31;
+    --header-text: #eef3fb;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+
+.top { background: var(--header); color: var(--header-text); padding: 28px 0 24px; }
+.top h1 { margin: 4px 0 6px; font-size: 1.7rem; }
+.eyebrow { margin: 0; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+.lead { margin: 0; opacity: .85; }
+
+main { padding-top: 20px; padding-bottom: 40px; }
+
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.role { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 12px 16px; }
+.role-senior { border-left-color: var(--accent); }
+.role h2 { margin: 0 0 4px; font-size: 1rem; letter-spacing: .04em; }
+.role p { margin: 0; color: var(--muted); }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
+.card h2 { margin: 0 0 12px; font-size: 1.15rem; }
+
+label { display: block; font-size: .9rem; color: var(--muted); margin: 10px 0 4px; }
+input {
+  width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+button {
+  margin-top: 14px; padding: 9px 16px; border: 0; border-radius: 6px; cursor: pointer;
+  background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600;
+}
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+button:disabled { opacity: .5; cursor: wait; }
+
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.divider { border-top: 1px solid var(--line); margin: 18px 0 4px; }
+
+.dev-users { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.tag {
+  display: inline-block; margin: 0 0 6px; padding: 2px 8px; border-radius: 99px;
+  background: var(--err-bg); color: var(--err-text); font-size: .75rem; font-weight: 600;
+}
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; }
+.note { color: var(--muted); font-size: .9rem; }
+
+.current { margin: 14px 0 0; }
+.status { font-family: ui-monospace, Consolas, monospace; font-weight: 700; }
+
+.result { margin-top: 16px; }
+.result-body { border-radius: 6px; padding: 12px 14px; background: var(--bg); }
+.result-body.ok { background: var(--ok-bg); color: var(--ok-text); }
+.result-body.error { background: var(--err-bg); color: var(--err-text); }
+.result-body p { margin: 2px 0; }
+.result-body .big { font-size: 1.3rem; font-weight: 700; }
+.muted { color: var(--muted); }
+
+@media (max-width: 720px) {
+  .grid, .roles { grid-template-columns: 1fr; }
+  .top h1 { font-size: 1.35rem; }
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Purchase Requests · Sign in</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">CSS-3008 · Lab 5</p>
+    <h1>Purchase Request Management System</h1>
+    <p class="lead">Employees create purchase requests. Approvers approve them. Every API call carries a 15-minute token.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="roles" aria-label="Roles">
+    <article class="role">
+      <h2>REQUESTER</h2>
+      <p>Creates and reads purchase requests. Approving is <strong>403</strong>.</p>
+    </article>
+    <article class="role role-senior">
+      <h2>APPROVER</h2>
+      <p>Creates and reads purchase requests, and approves a DRAFT request.</p>
+    </article>
+  </section>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="session-title">
+      <h2 id="session-title">Session</h2>
+
+      <form id="login-form" autocomplete="off">
+        <label for="username">Username</label>
+        <input id="username" name="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required>
+        <button type="submit">Log in</button>
+        <div class="dev-users">
+          <p class="tag">Dev profile only</p>
+          <table>
+            <thead><tr><th>Username</th><th>Password</th><th>Role</th></tr></thead>
+            <tbody>
+              <tr><td><code>aliya</code></td><td><code>requester-dev</code></td><td>REQUESTER</td></tr>
+              <tr><td><code>timur</code></td><td><code>approver-dev</code></td><td>APPROVER</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </form>
+
+      <div id="signed-in" hidden>
+        <dl class="facts">
+          <dt>User</dt><dd id="me-name">—</dd>
+          <dt>Role</dt><dd id="me-role">—</dd>
+          <dt>Token lifetime</dt><dd id="me-expiry">—</dd>
+        </dl>
+        <p class="note">The token stays in page memory only. It is never shown, stored, or put in a URL.</p>
+        <button type="button" id="logout" class="secondary">Log out</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="requests-title">
+      <h2 id="requests-title">Purchase requests</h2>
+
+      <form id="create-form" autocomplete="off">
+        <label for="business-key">Business key</label>
+        <input id="business-key" name="businessKey">
+        <label for="title">Title</label>
+        <input id="title" name="title" value="Monitors for room 3">
+        <button type="submit">Create request</button>
+      </form>
+
+      <div class="divider"></div>
+
+      <label for="request-id">Request id (UUID)</label>
+      <input id="request-id" placeholder="Created request id appears here">
+      <div class="row">
+        <button type="button" id="read" class="secondary">Read</button>
+        <button type="button" id="approve" class="danger">Approve (APPROVER only)</button>
+      </div>
+      <p class="current">Current status: <span id="current-status" class="status">—</span></p>
+    </section>
+  </div>
+
+  <section class="card result" aria-live="polite" aria-labelledby="result-title">
+    <h2 id="result-title">Last response</h2>
+    <div id="result" class="result-body">
+      <p class="muted">Log in, then create a request. Each call shows its HTTP status here.</p>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

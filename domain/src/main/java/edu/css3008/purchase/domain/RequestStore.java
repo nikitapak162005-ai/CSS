@@ -8,4 +8,6 @@ public interface RequestStore {
     long countByBusinessKey(String businessKey);
 
     Optional<PurchaseRequest> findById(RequestId id);
+
+    void updateStatus(RequestId id, RequestStatus status);
 }
