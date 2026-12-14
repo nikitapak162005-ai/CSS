@@ -7,7 +7,7 @@ spring:
 
 app:
   downstream:
-    base-url: ${CSS_DOWNSTREAM_BASE_URL}
+    base-url: ${APP_DOWNSTREAM_BASEURL}
     timeout: 2s
   jwt:
     secret: ${CSS_JWT_SECRET}
