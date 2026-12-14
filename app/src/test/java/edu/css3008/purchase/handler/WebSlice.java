@@ -14,7 +14,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
  */
 @SpringBootConfiguration
 @Import({PurchaseRequestController.class, AuthController.class, ApiErrors.class,
-        SecurityErrors.class, SecurityConfiguration.class})
+        SecurityErrors.class, SecurityConfiguration.class, CorrelationFilter.class})
 class WebSlice {
     /** A checked token for the junior dev user. Nothing is signed; the filter trusts this test token. */
     static RequestPostProcessor requester() {

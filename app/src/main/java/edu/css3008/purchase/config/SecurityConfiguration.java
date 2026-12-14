@@ -44,6 +44,9 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(GET, "/actuator/health", "/actuator/info").permitAll()
+                        // These endpoints are not exposed; let MVC return 404 instead of a login error.
+                        .requestMatchers(GET, "/actuator/env", "/actuator/beans", "/actuator/heapdump",
+                                "/actuator/shutdown", "/actuator/metrics", "/actuator/configprops").permitAll()
                         .requestMatchers(GET, "/", "/index.html", "/app.css", "/app.js").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(POST, "/api/v1/purchase-requests/*/approve").hasRole(APPROVER)

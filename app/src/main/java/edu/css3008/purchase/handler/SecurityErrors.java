@@ -30,14 +30,14 @@ public class SecurityErrors implements AuthenticationEntryPoint, AccessDeniedHan
                          AuthenticationException failure) throws IOException {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         write(response, HttpServletResponse.SC_UNAUTHORIZED,
-                new ApiError("UNAUTHENTICATED", "valid token required", CorrelationId.from(request)));
+                new ApiError("UNAUTHENTICATED", "valid token required", CorrelationId.current()));
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException failure) throws IOException {
         write(response, HttpServletResponse.SC_FORBIDDEN,
-                new ApiError("FORBIDDEN", "not allowed for your role", CorrelationId.from(request)));
+                new ApiError("FORBIDDEN", "not allowed for your role", CorrelationId.current()));
     }
 
     private void write(HttpServletResponse response, int status, ApiError error) throws IOException {
