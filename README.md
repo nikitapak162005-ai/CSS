@@ -115,6 +115,20 @@ status. RegistrationService persists new drafts, counts stored requests, and rea
 by UUID. The application is a web application: it migrates and validates the database, then
 serves the auth page, the REST API, and actuator on port 8080.
 
+### What the program is: a modular monolith
+
+- **One program, one database, one deploy.** The application is one Spring Boot JAR with one
+  PostgreSQL database (`purchase_request`) and one Docker image.
+- **Modules.** `domain` holds the status rules in plain Java and compiles without `spring-web`.
+  `app` holds Spring, REST, security, persistence, and the HTTP client. `app` depends on
+  `domain`; `domain` depends on nothing.
+- **External systems.** PostgreSQL, and the budget service called by `POST /budget-checks`
+  before approval. The budget service is not part of this repository.
+- **What could become a service later.** The budget check is already behind the `ApprovalGateway`
+  port, so it could become its own service without changing the domain. Approval and
+  registration share one table and one transaction, so they stay in the monolith.
+- The frontend is the static page served by the same process at `/`.
+
 ## Technologies
 
 Java 21, Maven, Git, JUnit 5, Mockito, Spring Boot 3.4.5, Spring Web MVC, Bean Validation,
@@ -155,8 +169,8 @@ and ApiError. The JPA entity is not a schema.
 - `application-dev.yaml` uses PostgreSQL on localhost (this workstation's port 55432), database
   `css`, user `css`, password `css` (the classroom default, not a real secret), and the downstream
   base URL `http://localhost:9090` with a `2s` timeout.
-- `application-prod.yaml` reads `CSS_DB_URL`, `CSS_DB_USER`, `CSS_DB_PASSWORD`, and
-  `CSS_DOWNSTREAM_BASE_URL`. Production sets `SPRING_PROFILES_ACTIVE=prod`. No default secret.
+- `application-prod.yaml` reads `CSS_DB_URL`, `CSS_DB_USER`, `CSS_DB_PASSWORD`,
+  `CSS_JWT_SECRET`, and `APP_DOWNSTREAM_BASEURL`. No default secret.
 - `DownstreamProperties` binds `app.downstream.base-url` and `app.downstream.timeout` with
   `@ConfigurationProperties`. The timeout is a Duration. DownstreamConfiguration uses them to
   build the HTTP client for the approval port. Lab 6 uses it for POST /budget-checks.
@@ -603,9 +617,9 @@ $env:CSS_DB_URL = 'jdbc:postgresql://host.docker.internal:55432/css'
 $env:CSS_DB_USER = 'css'
 $env:CSS_DB_PASSWORD = 'css'
 $env:CSS_JWT_SECRET = ((Get-Content app/src/main/resources/application-dev.yaml | Select-String '^    secret:').Line -replace '^    secret:\s*', '').Trim()
-$env:CSS_DOWNSTREAM_BASE_URL = 'http://host.docker.internal:9090'
+$env:APP_DOWNSTREAM_BASEURL = 'http://host.docker.internal:9090'
 
-docker run --rm --name purchase-requests-lab6 -p 127.0.0.1:8080:8080 -e SPRING_PROFILES_ACTIVE=prod -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET -e CSS_DOWNSTREAM_BASE_URL purchase-requests:local
+docker run --rm --name purchase-requests-lab6 -p 127.0.0.1:8080:8080 -e SPRING_PROFILES_ACTIVE=prod -e CSS_DB_URL -e CSS_DB_USER -e CSS_DB_PASSWORD -e CSS_JWT_SECRET -e APP_DOWNSTREAM_BASEURL purchase-requests:local
 ~~~
 
 The environment variable names match the existing production profile. Container localhost is
@@ -653,4 +667,42 @@ To start and check Docker on this workstation, use the machine-local helper:
 ~~~
 
 Then follow the build/run commands above. Full recorded results are in docs/VERIFICATION.md.
-No public application or image registry deployment is part of this coursework.
+
+## Server deployment (final)
+
+- **Public URL (API and frontend):** https://purchase-requests-5o9a.onrender.com
+- **Health:** https://purchase-requests-5o9a.onrender.com/actuator/health
+- **Database:** Render free PostgreSQL 17, created **2026-12-14**, expires **2027-01-13**.
+  Recreate it before that date if the defense is later.
+
+The final defense runs on Render: one Docker web service built from the root Dockerfile and one
+free PostgreSQL database. Auto-deploy on Render is off. The only deploy is the `deploy` job in
+`.github/workflows/ci.yml`: it runs after a green `verify`, only on a push to `main`, and calls
+the Render deploy hook stored in the GitHub secret `RENDER_DEPLOY_HOOK`. A pull request and a red
+`main` never deploy.
+
+Render environment variables (git holds the names only; values live in the Render dashboard):
+
+| Name | Value |
+|---|---|
+| `SPRING_PROFILES_ACTIVE` | `dev,prod` |
+| `CSS_DB_URL` | `jdbc:postgresql://<internal host>:5432/<database>` (no password in the URL) |
+| `CSS_DB_USER` | the Render database user |
+| `CSS_DB_PASSWORD` | the Render database password (not the classroom `css`) |
+| `CSS_JWT_SECRET` | 32+ random characters |
+| `APP_DOWNSTREAM_BASEURL` | `https://httpbin.org/anything` |
+
+`PORT` is set by Render; `server.port` is `${PORT:8080}`.
+
+Why `dev,prod`: `prod` is listed last, so it overrides every dev setting (datasource, JWT secret,
+downstream URL). The only thing `dev` adds is the two classroom users (`@Profile("dev")`, BCrypt
+hashes), so the defense can log in on the server. There is still no user table.
+
+Why httpbin: the server has no budget service. `https://httpbin.org/anything` answers 200 to
+`POST /budget-checks`, so the APPROVER can approve on the server. Only the request UUID is sent.
+The required-call behavior (503 and 422, row unchanged) is proved by the tests and the local
+budget fixture.
+
+Health check path on Render: `/actuator/health`. A free service sleeps after 15 minutes without
+requests; open the URL about a minute before presenting. Free PostgreSQL expires 30 days after
+creation.

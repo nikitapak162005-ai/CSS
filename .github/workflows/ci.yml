@@ -41,3 +41,16 @@ jobs:
           cache: maven
       - name: Verify against PostgreSQL
         run: mvn -B -ntp verify
+
+  # CD: runs only after a green verify, and only on a push to main.
+  # The Render deploy hook is the GitHub secret RENDER_DEPLOY_HOOK; it is never written here.
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy on Render
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: curl -fsS -o /dev/null -X POST "$HOOK"
