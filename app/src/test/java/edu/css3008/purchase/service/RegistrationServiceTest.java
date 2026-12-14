@@ -1,10 +1,17 @@
 package edu.css3008.purchase.service;
 
+import edu.css3008.purchase.domain.PurchaseRequest;
+import edu.css3008.purchase.domain.RequestId;
+import edu.css3008.purchase.domain.RequestNotFound;
+import edu.css3008.purchase.domain.RequestStatus;
 import edu.css3008.purchase.domain.RequestStore;
+import edu.css3008.purchase.dto.RegisterRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -25,6 +32,31 @@ class RegistrationServiceTest {
     void rejectsNullLookupKeysBeforeCallingPersistence() {
         assertThrows(NullPointerException.class, () -> service.countByBusinessKey(null));
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void requireReturnsTheStoredRequest() {
+        PurchaseRequest stored = PurchaseRequest.draft(RequestId.newId(), "PR-19", "Office chairs");
+        when(store.findById(stored.id())).thenReturn(Optional.of(stored));
+        assertSame(stored, service.require(stored.id()));
+    }
+
+    @Test
+    void requireThrowsNotFoundForAnUnknownId() {
+        RequestId id = RequestId.newId();
+        when(store.findById(id)).thenReturn(Optional.empty());
+        RequestNotFound failure = assertThrows(RequestNotFound.class, () -> service.require(id));
+        assertTrue(failure.getMessage().contains(id.value().toString()));
+    }
+
+    @Test
+    void registerReturnsTheInsertedDraft() {
+        RequestId id = RequestId.newId();
+        PurchaseRequest created = service.register(new RegisterRequest(id, " PR-19 ", "Office chairs"));
+        assertEquals(id, created.id());
+        assertEquals("PR-19", created.businessKey());
+        assertEquals(RequestStatus.DRAFT, created.status());
+        verify(store).insert(created);
     }
 
     @Test

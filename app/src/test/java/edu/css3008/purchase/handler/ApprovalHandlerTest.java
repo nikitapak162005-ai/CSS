@@ -1,10 +1,8 @@
 package edu.css3008.purchase.handler;
 
-import java.io.IOException;
-
-import edu.css3008.purchase.client.ApprovalGateway;
+import edu.css3008.purchase.domain.ApprovalGateway;
 import edu.css3008.purchase.config.RequestConfiguration;
-import edu.css3008.purchase.domain.ApprovalUnavailable;
+import edu.css3008.purchase.domain.DownstreamUnavailable;
 import edu.css3008.purchase.domain.RequestId;
 import edu.css3008.purchase.domain.RequestStatus;
 import edu.css3008.purchase.service.RequestService;
@@ -19,7 +17,7 @@ class ApprovalHandlerTest {
     private final ApprovalHandler handler = new ApprovalHandler(requests, gateway);
 
     @Test
-    void sendsTheCorrectIdToTheApprovalPort() throws IOException {
+    void sendsTheCorrectIdToTheApprovalPort() {
         RequestId id = RequestId.newId();
         assertEquals(RequestStatus.APPROVED, handler.approve(id, RequestStatus.DRAFT, false));
         verify(gateway).requestApproval(id);
@@ -27,16 +25,15 @@ class ApprovalHandlerTest {
     }
 
     @Test
-    void translatesAnUnavailableDownstreamSystem() throws IOException {
+    void propagatesTheDomainFailureFromTheApprovalAdapter() {
         RequestId id = RequestId.newId();
-        IOException downstreamFailure = new IOException("Approval system connection refused");
+        DownstreamUnavailable downstreamFailure = new DownstreamUnavailable("Budget service unavailable");
         doThrow(downstreamFailure).when(gateway).requestApproval(id);
 
-        ApprovalUnavailable error = assertThrows(ApprovalUnavailable.class,
+        DownstreamUnavailable error = assertThrows(DownstreamUnavailable.class,
                 () -> handler.approve(id, RequestStatus.DRAFT, false));
 
-        assertSame(downstreamFailure, error.getCause());
-        assertTrue(error.getMessage().contains(id.value().toString()));
+        assertSame(downstreamFailure, error);
         verify(gateway).requestApproval(id);
         verifyNoMoreInteractions(gateway);
     }

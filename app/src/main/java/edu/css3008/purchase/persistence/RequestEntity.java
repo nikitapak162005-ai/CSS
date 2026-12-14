@@ -2,6 +2,7 @@ package edu.css3008.purchase.persistence;
 
 import edu.css3008.purchase.domain.PurchaseRequest;
 import edu.css3008.purchase.domain.RequestId;
+import edu.css3008.purchase.domain.RequestStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -51,6 +52,10 @@ public class RequestEntity {
     public PurchaseRequest toDomain() {
         return new PurchaseRequest(new RequestId(id), businessKey,
                 RequestStatusMapper.fromDatabase(status), title, createdAt);
+    }
+
+    public void changeStatus(RequestStatus newStatus) {
+        this.status = RequestStatusMapper.toDatabase(newStatus);
     }
 
     public String getCostCenter() {

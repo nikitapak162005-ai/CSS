@@ -1,0 +1,52 @@
+# Settings shared by every run. No password lives in this file.
+spring:
+  application:
+    name: purchase-request-management
+  profiles:
+    default: dev
+  sql:
+    init:
+      mode: never
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    baseline-on-migrate: false
+    out-of-order: false
+    clean-disabled: true
+    validate-migration-naming: true
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: Purchase Request Management System
+
+# The token secret is not here. Each profile supplies app.jwt.secret.
+app:
+  jwt:
+    issuer: purchases
+    lifetime: 15m
+
+logging:
+  pattern:
+    level: "%5p correlationId=%X{correlationId:-}"

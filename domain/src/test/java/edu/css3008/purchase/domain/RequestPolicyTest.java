@@ -24,6 +24,7 @@ class RequestPolicyTest {
         } else {
             IllegalStateException error = assertThrows(IllegalStateException.class,
                     () -> policy.move(from, to));
+            assertInstanceOf(TransitionRejected.class, error);
             assertTrue(error.getMessage().contains(fromCode));
             assertTrue(error.getMessage().contains(toCode));
         }

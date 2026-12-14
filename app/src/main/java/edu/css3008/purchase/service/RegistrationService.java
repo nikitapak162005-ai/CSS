@@ -2,6 +2,7 @@ package edu.css3008.purchase.service;
 
 import edu.css3008.purchase.domain.PurchaseRequest;
 import edu.css3008.purchase.domain.RequestId;
+import edu.css3008.purchase.domain.RequestNotFound;
 import edu.css3008.purchase.domain.RequestStore;
 import edu.css3008.purchase.dto.RegisterRequest;
 import org.springframework.stereotype.Service;
@@ -17,8 +18,10 @@ public class RegistrationService {
     }
 
     @Transactional
-    public void register(RegisterRequest request) {
-        store.insert(request.toDomain());
+    public PurchaseRequest register(RegisterRequest request) {
+        PurchaseRequest draft = request.toDomain();
+        store.insert(draft);
+        return draft;
     }
 
     @Transactional
@@ -34,5 +37,11 @@ public class RegistrationService {
             throw new IllegalArgumentException("Business key must not be blank");
         }
         return store.countByBusinessKey(businessKey.strip());
+    }
+
+    @Transactional(readOnly = true)
+    public PurchaseRequest require(RequestId id) {
+        Objects.requireNonNull(id, "Request ID must not be null");
+        return store.findById(id).orElseThrow(() -> new RequestNotFound(id));
     }
 }
